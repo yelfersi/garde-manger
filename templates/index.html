@@ -122,9 +122,10 @@
             </div>
 
             <div class="d-flex justify-content-between align-items-center mb-2 px-1 flex-wrap gap-2">
-                <div class="d-flex gap-2">
+                <div class="d-flex flex-wrap gap-2">
                     <button class="btn btn-sm btn-outline-success" id="btn-sort" onclick="toggleAisleView()">Trier par rayon</button>
                     <button class="btn btn-sm btn-outline-secondary" id="btn-clear-bought" style="display:none;" onclick="clearBought()">🧹 Retirer les articles achetés</button>
+                    <button class="btn btn-sm btn-outline-success" onclick="openExportModal()">Exporter la liste</button>
                 </div>
                 <div>
                     <span class="text-muted">Estimation panier :</span>
@@ -447,6 +448,48 @@
             <div class="modal-footer">
                 <button type="button" class="btn btn-light" data-bs-dismiss="modal">Annuler</button>
                 <button type="button" class="btn btn-success" onclick="saveTerm()">Enregistrer</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal : export de la liste de courses (à coller sur le site du supermarché) -->
+<div class="modal fade" id="exportModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow">
+            <div class="modal-header bg-success text-white">
+                <h5 class="modal-title">Exporter la liste de courses</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Fermer"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-2 mb-2">
+                    <div class="col-12">
+                        <label class="form-label text-muted small mb-1" for="export-lang">Langue des noms</label>
+                        <select id="export-lang" class="form-select">
+                            <option value="he">עברית (traduction du glossaire)</option>
+                            <option value="fr">Français</option>
+                            <option value="typed">Tels que saisis</option>
+                        </select>
+                    </div>
+                    <div class="col-12 d-flex flex-wrap gap-3">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="export-qty" checked>
+                            <label class="form-check-label" for="export-qty">Ajouter les quantités</label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="export-bought">
+                            <label class="form-check-label" for="export-bought">Inclure les articles déjà achetés</label>
+                        </div>
+                    </div>
+                </div>
+                <div id="export-warning" class="alert alert-warning py-2 small" style="display:none;"></div>
+                <label class="form-label text-muted small mb-1" for="export-text">Liste (modifiable avant de copier)</label>
+                <textarea id="export-text" dir="auto" class="form-control" rows="12"></textarea>
+                <div class="small text-muted mt-1" id="export-count"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Fermer</button>
+                <button type="button" class="btn btn-success" onclick="copyExport()">Copier la liste</button>
             </div>
         </div>
     </div>
@@ -847,6 +890,59 @@
         if (!confirm(`Retirer ${count} article(s) acheté(s) de la liste ?\n(Ils restent dans le stock.)`)) return;
         await api('/api/shopping/clear-bought', 'DELETE');
         loadShopping();
+    }
+
+    // ---------- EXPORT DE LA LISTE ----------
+    // Nom exporté : le mot saisi est conservé dans sa langue (pluriel compris), sinon on prend la traduction du glossaire
+    function exportName(name, lang) {
+        const term = findTerm(name);
+        const typedHebrew = HEBREW_RE.test(name);
+        if (lang === 'he') return typedHebrew ? name : ((term && term.he) || name);
+        if (lang === 'fr') return !typedHebrew ? name : ((term && term.fr) || name);
+        return name;
+    }
+
+    function refreshExport() {
+        const lang = $('export-lang').value;
+        const withQty = $('export-qty').checked;
+        const withBought = $('export-bought').checked;
+        const items = shoppingCache.filter(i => withBought || !i.bought).sort((a, b) => a.id - b.id);
+
+        const missing = [];
+        const lines = items.map(item => {
+            const name = exportName(item.name, lang);
+            if ((lang === 'he' && !HEBREW_RE.test(name)) || (lang === 'fr' && HEBREW_RE.test(name))) missing.push(item.name);
+            const qty = withQty ? String(item.quantity || '').trim() : '';
+            return qty ? `${name} ${qty}` : name;
+        });
+
+        $('export-text').value = lines.join('\n');
+        $('export-count').innerText = `${lines.length} article(s)`;
+        const warning = $('export-warning');
+        warning.style.display = missing.length ? 'block' : 'none';
+        warning.innerText = missing.length
+            ? `${missing.length} article(s) sans traduction dans cette langue, exportés tels que saisis : ${missing.join(', ')}. Ajoute-les au glossaire (pastille « Hors glossaire ») pour les traduire.`
+            : '';
+    }
+
+    function openExportModal() {
+        refreshExport();
+        modal('exportModal').show();
+    }
+
+    ['export-lang', 'export-qty', 'export-bought'].forEach(id => $(id).addEventListener('change', refreshExport));
+
+    async function copyExport() {
+        const field = $('export-text');
+        try {
+            await navigator.clipboard.writeText(field.value);
+        } catch (e) {
+            // Repli pour les navigateurs qui bloquent le presse-papiers
+            field.focus();
+            field.select();
+            document.execCommand('copy');
+        }
+        showToast('Liste copiée ✔ Colle-la dans la fenêtre du site.');
     }
 
     // Cochage : on demande l'emplacement, puis l'article est ajouté au stock
