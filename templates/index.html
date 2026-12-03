@@ -47,7 +47,8 @@
         .badge-placard { background-color:#FBEFC4; color:#5C4500; }
         .ingredient-chip { background-color:#FBEFC4; color:#1B2A22; font-weight:500; }
         .glossary-scroll { max-height:55vh; overflow-y:auto; }
-        /* Stock : sections repliables par emplacement / type, filtres */
+        /* Stock : sections repliables par emplacement / rayon, filtres */
+        @media (min-width:768px) { #inv-form-collapse.collapse:not(.show) { display:block; } }
         .stock-group { background:#fff; border-radius:20px; box-shadow:0 1px 3px rgba(27,42,34,.08); margin-bottom:16px; overflow:hidden; }
         .stock-group > summary { list-style:none; cursor:pointer; padding:14px 16px; display:flex; justify-content:space-between; align-items:center; font-weight:700; }
         .stock-group > summary::-webkit-details-marker { display:none; }
@@ -150,6 +151,8 @@
 
         <!-- ONGLET 2 : STOCKS -->
         <div class="tab-pane fade" id="stock">
+            <button id="btn-inv-add" class="btn btn-success w-100 mb-3 d-md-none" type="button" data-bs-toggle="collapse" data-bs-target="#inv-form-collapse" aria-expanded="false" aria-controls="inv-form-collapse">+ Ajouter un article au stock</button>
+            <div class="collapse" id="inv-form-collapse">
             <div class="card p-3">
                 <form id="form-inventory" class="row g-2">
                     <div class="col-12 col-md-3">
@@ -183,6 +186,7 @@
                         <button type="submit" class="btn btn-primary w-100">Ajouter au stock</button>
                     </div>
                 </form>
+            </div>
             </div>
 
             <div id="stock-controls"></div>
@@ -1210,21 +1214,36 @@
             `<button type="button" class="stock-chip ${stockView.groupBy === value ? 'active' : ''}" aria-pressed="${stockView.groupBy === value}" onclick="setStockView({groupBy: '${value}'})">${label}</button>`;
 
         // Rayons proposés en filtre : seulement ceux qui contiennent des articles (et le rayon actif)
-        const aisleChips = aisleDefs
+        const aisleList = aisleDefs
             .map(d => ({ d, n: count(i => stockAisleOf(i) === d.key) }))
-            .filter(x => x.n > 0 || stockView.aisle === x.d.key)
-            .map(x => chip('aisle', x.d.key, esc(x.d.label), x.n)).join('');
+            .filter(x => x.n > 0 || stockView.aisle === x.d.key);
+        const aisleChips = aisleList.map(x => chip('aisle', x.d.key, esc(x.d.label), x.n)).join('');
+
+        // Téléphone : deux listes déroulantes côte à côte (beaucoup moins de place que les boutons)
+        const option = (value, label, current) => `<option value="${esc(value)}" ${current === value ? 'selected' : ''}>${label}</option>`;
+        const locSelect = `<select class="form-select form-select-sm" aria-label="Filtrer par emplacement" onchange="setStockView({loc: this.value})">` +
+            option('all', 'Emplacement : tous', stockView.loc) +
+            STOCK_LOCATIONS.map(l => option(l.key, `${esc(l.label)} (${count(i => i.location === l.key)})`, stockView.loc)).join('') + '</select>';
+        const aisleSelect = `<select class="form-select form-select-sm" aria-label="Filtrer par rayon" onchange="setStockView({aisle: this.value})">` +
+            option('all', 'Rayon : tous', stockView.aisle) +
+            aisleList.map(x => option(x.d.key, `${esc(x.d.label)} (${x.n})`, stockView.aisle)).join('') + '</select>';
 
         $('stock-controls').innerHTML = `
             <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
                 <span class="small text-muted">Regrouper par</span>${groupChip('location', 'Emplacement')}${groupChip('aisle', 'Rayon')}
             </div>
-            <div class="d-flex flex-wrap gap-2 mb-2">
-                ${chip('loc', 'all', 'Tous les emplacements', all.length)}
-                ${STOCK_LOCATIONS.map(l => chip('loc', l.key, l.label, count(i => i.location === l.key))).join('')}
+            <div class="d-none d-md-block">
+                <div class="d-flex flex-wrap gap-2 mb-2">
+                    ${chip('loc', 'all', 'Tous les emplacements', all.length)}
+                    ${STOCK_LOCATIONS.map(l => chip('loc', l.key, l.label, count(i => i.location === l.key))).join('')}
+                </div>
+                <div class="d-flex flex-wrap gap-2 mb-3">
+                    ${chip('aisle', 'all', 'Tous les rayons', all.length)}${aisleChips}
+                </div>
             </div>
-            <div class="d-flex flex-wrap gap-2 mb-3">
-                ${chip('aisle', 'all', 'Tous les rayons', all.length)}${aisleChips}
+            <div class="d-md-none row g-2 mb-3">
+                <div class="col-6">${locSelect}</div>
+                <div class="col-6">${aisleSelect}</div>
             </div>`;
 
         const container = $('inventory-list');
@@ -1278,6 +1297,7 @@
         });
         e.target.reset();
         $('inv-recipe-container').style.display = 'none';
+        bootstrap.Collapse.getOrCreateInstance($('inv-form-collapse')).hide();   // se replie sur téléphone
         loadInventory();
     });
 
