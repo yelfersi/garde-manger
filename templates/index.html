@@ -1118,19 +1118,15 @@
         renderGlossary();
     }
 
-    // Présentation du stock : regroupé par emplacement (puis type) ou par type (puis emplacement)
+    // Présentation du stock : emplacement puis rayon, ou rayon puis emplacement
     const STOCK_LOCATIONS = [
         { key: 'Frigo', label: '🧊 Frigo' },
         { key: 'Congélateur', label: '❄️ Congélateur' },
         { key: 'Placard', label: '🥫 Placard' }
     ];
-    const STOCK_TYPES = [
-        { key: 'ingredient', label: '🥕 Ingrédients' },
-        { key: 'household', label: '🧴 Produits du quotidien' },
-        { key: 'recipe', label: '🍲 Plats préparés' }
-    ];
-    let stockView = { groupBy: 'location', loc: 'all', type: 'all' };
+    let stockView = { groupBy: 'location', loc: 'all', aisle: 'all' };
     try { Object.assign(stockView, JSON.parse(localStorage.getItem('stockView') || '{}')); } catch (e) {}
+    if (stockView.groupBy !== 'aisle') stockView.groupBy = 'location';   // anciennes valeurs (« type »)
     const collapsedStock = new Set();
 
     function setStockView(patch) {
@@ -1143,7 +1139,20 @@
         if (isOpen) collapsedStock.delete(key); else collapsedStock.add(key);
     }
 
-    const stockTypeOf = item => item.item_type || 'ingredient';
+    // Rayon d'un article du stock = celui de son mot dans le glossaire ; les plats préparés ont leur propre section
+    function stockAisleOf(item) {
+        if (item.item_type === 'recipe') return 'dish';
+        const id = getCategory(item.name);
+        return id && categoriesCache.some(c => c.id === id) ? 'c' + id : 'none';
+    }
+
+    function stockAisleDefs() {
+        return [
+            ...categoriesCache.map(c => ({ key: 'c' + c.id, label: categoryLabel(c) })),
+            { key: 'none', label: '🛒 Autres rayons' },
+            { key: 'dish', label: '🍲 Plats préparés' }
+        ];
+    }
 
     function groupStock(items, defs, valueOf) {
         const groups = defs.map(d => ({ ...d, items: items.filter(i => valueOf(i) === d.key) }));
@@ -1192,22 +1201,30 @@
     function renderInventory() {
         const all = inventoryCache;
         const count = fn => all.filter(fn).length;
+        const aisleDefs = stockAisleDefs();
+        if (stockView.aisle !== 'all' && !aisleDefs.some(d => d.key === stockView.aisle)) stockView.aisle = 'all';
+
         const chip = (kind, value, label, n) =>
             `<button type="button" class="stock-chip ${stockView[kind] === value ? 'active' : ''}" data-v="${esc(value)}" aria-pressed="${stockView[kind] === value}" onclick="setStockView({${kind}: this.dataset.v})">${label}<span class="n">${n}</span></button>`;
         const groupChip = (value, label) =>
             `<button type="button" class="stock-chip ${stockView.groupBy === value ? 'active' : ''}" aria-pressed="${stockView.groupBy === value}" onclick="setStockView({groupBy: '${value}'})">${label}</button>`;
 
+        // Rayons proposés en filtre : seulement ceux qui contiennent des articles (et le rayon actif)
+        const aisleChips = aisleDefs
+            .map(d => ({ d, n: count(i => stockAisleOf(i) === d.key) }))
+            .filter(x => x.n > 0 || stockView.aisle === x.d.key)
+            .map(x => chip('aisle', x.d.key, esc(x.d.label), x.n)).join('');
+
         $('stock-controls').innerHTML = `
             <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-                <span class="small text-muted">Regrouper par</span>${groupChip('location', 'Emplacement')}${groupChip('type', 'Type')}
+                <span class="small text-muted">Regrouper par</span>${groupChip('location', 'Emplacement')}${groupChip('aisle', 'Rayon')}
             </div>
             <div class="d-flex flex-wrap gap-2 mb-2">
                 ${chip('loc', 'all', 'Tous les emplacements', all.length)}
                 ${STOCK_LOCATIONS.map(l => chip('loc', l.key, l.label, count(i => i.location === l.key))).join('')}
             </div>
             <div class="d-flex flex-wrap gap-2 mb-3">
-                ${chip('type', 'all', 'Tous les types', all.length)}
-                ${STOCK_TYPES.map(t => chip('type', t.key, t.label, count(i => stockTypeOf(i) === t.key))).join('')}
+                ${chip('aisle', 'all', 'Tous les rayons', all.length)}${aisleChips}
             </div>`;
 
         const container = $('inventory-list');
@@ -1219,18 +1236,19 @@
         // Filtres, puis tri : péremption la plus proche d'abord
         const filtered = all
             .filter(i => (stockView.loc === 'all' || i.location === stockView.loc) &&
-                         (stockView.type === 'all' || stockTypeOf(i) === stockView.type))
+                         (stockView.aisle === 'all' || stockAisleOf(i) === stockView.aisle))
             .sort((a, b) => (a.expiry_date || '9999').localeCompare(b.expiry_date || '9999') || b.id - a.id);
         if (filtered.length === 0) {
             container.innerHTML = '<div class="text-center text-muted py-3">Aucun article pour ce filtre.</div>';
             return;
         }
 
-        const byLocation = stockView.groupBy !== 'type';
-        const topGroups = groupStock(filtered, byLocation ? STOCK_LOCATIONS : STOCK_TYPES, byLocation ? (i => i.location) : stockTypeOf);
+        const byLocation = stockView.groupBy !== 'aisle';
+        const locationOf = i => i.location;
+        const topGroups = groupStock(filtered, byLocation ? STOCK_LOCATIONS : aisleDefs, byLocation ? locationOf : stockAisleOf);
         container.innerHTML = topGroups.map(group => {
             const key = stockView.groupBy + ':' + group.key;
-            const subGroups = groupStock(group.items, byLocation ? STOCK_TYPES : STOCK_LOCATIONS, byLocation ? stockTypeOf : (i => i.location));
+            const subGroups = groupStock(group.items, byLocation ? aisleDefs : STOCK_LOCATIONS, byLocation ? stockAisleOf : locationOf);
             const body = subGroups.map(sub =>
                 `<div class="stock-sub">${esc(sub.label)} <span class="fw-normal">· ${sub.items.length}</span></div>${sub.items.map(stockRowHTML).join('')}`
             ).join('');
