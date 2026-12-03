@@ -47,6 +47,18 @@
         .badge-placard { background-color:#FBEFC4; color:#5C4500; }
         .ingredient-chip { background-color:#FBEFC4; color:#1B2A22; font-weight:500; }
         .glossary-scroll { max-height:55vh; overflow-y:auto; }
+        /* Stock : sections repliables par emplacement / type, filtres */
+        .stock-group { background:#fff; border-radius:20px; box-shadow:0 1px 3px rgba(27,42,34,.08); margin-bottom:16px; overflow:hidden; }
+        .stock-group > summary { list-style:none; cursor:pointer; padding:14px 16px; display:flex; justify-content:space-between; align-items:center; font-weight:700; }
+        .stock-group > summary::-webkit-details-marker { display:none; }
+        .stock-group > summary::after { content:'▾'; color:#5E6358; transition:transform .15s; }
+        .stock-group:not([open]) > summary::after { transform:rotate(-90deg); }
+        .stock-count { background:#FBEFC4; border-radius:999px; font-size:.75rem; font-weight:500; padding:.1rem .55rem; margin-left:.5rem; }
+        .stock-sub { padding:10px 16px 4px; font-size:.78rem; font-weight:700; color:#5E6358; text-transform:uppercase; letter-spacing:.03em; border-top:1px solid #ECE8DA; }
+        .stock-row { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px 16px; border-top:1px solid #F3F0E4; }
+        .stock-chip { border:1px solid #D9D4C0; background:#fff; color:#1B2A22; border-radius:999px; padding:.25rem .8rem; font-size:.85rem; font-weight:500; }
+        .stock-chip.active { background:#1B2A22; border-color:#1B2A22; color:#fff; }
+        .stock-chip .n { opacity:.7; margin-left:.3rem; }
         /* Pastille de rayon sur les articles : rayon connu / sans rayon / hors glossaire */
         .aisle-tag { border:1px solid transparent; border-radius:999px; font-size:.75rem; font-weight:500; line-height:1.4; padding:.1rem .6rem; background:#EFEAD8; color:#1B2A22; cursor:pointer; }
         .aisle-tag.none { background:#FFC933; }
@@ -173,6 +185,7 @@
                 </form>
             </div>
 
+            <div id="stock-controls"></div>
             <div id="inventory-list"></div>
         </div>
 
@@ -1105,44 +1118,126 @@
         renderGlossary();
     }
 
-    function renderInventory() {
-        const container = $('inventory-list');
-        container.innerHTML = '';
+    // Présentation du stock : regroupé par emplacement (puis type) ou par type (puis emplacement)
+    const STOCK_LOCATIONS = [
+        { key: 'Frigo', label: '🧊 Frigo' },
+        { key: 'Congélateur', label: '❄️ Congélateur' },
+        { key: 'Placard', label: '🥫 Placard' }
+    ];
+    const STOCK_TYPES = [
+        { key: 'ingredient', label: '🥕 Ingrédients' },
+        { key: 'household', label: '🧴 Produits du quotidien' },
+        { key: 'recipe', label: '🍲 Plats préparés' }
+    ];
+    let stockView = { groupBy: 'location', loc: 'all', type: 'all' };
+    try { Object.assign(stockView, JSON.parse(localStorage.getItem('stockView') || '{}')); } catch (e) {}
+    const collapsedStock = new Set();
 
-        if (inventoryCache.length === 0) {
+    function setStockView(patch) {
+        Object.assign(stockView, patch);
+        try { localStorage.setItem('stockView', JSON.stringify(stockView)); } catch (e) {}
+        renderInventory();
+    }
+
+    function toggleStockGroup(key, isOpen) {
+        if (isOpen) collapsedStock.delete(key); else collapsedStock.add(key);
+    }
+
+    const stockTypeOf = item => item.item_type || 'ingredient';
+
+    function groupStock(items, defs, valueOf) {
+        const groups = defs.map(d => ({ ...d, items: items.filter(i => valueOf(i) === d.key) }));
+        const known = new Set(defs.map(d => d.key));
+        const others = items.filter(i => !known.has(valueOf(i)));
+        if (others.length) groups.push({ key: '_other', label: 'Autres', items: others });
+        return groups.filter(g => g.items.length);
+    }
+
+    // Péremption : date lisible + alerte si périmé ou dans 3 jours
+    function expiryInfo(dateStr) {
+        if (!dateStr) return null;
+        const d = new Date(dateStr + 'T00:00:00');
+        if (isNaN(d)) return { text: dateStr, badge: '' };
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const days = Math.round((d - today) / 86400000);
+        const text = d.toLocaleDateString('fr-FR');
+        if (days < 0) return { text, badge: '<span class="badge text-bg-danger ms-1">Périmé</span>' };
+        if (days <= 3) return { text, badge: '<span class="badge text-bg-warning ms-1">Bientôt</span>' };
+        return { text, badge: '' };
+    }
+
+    function stockRowHTML(item) {
+        const expiry = expiryInfo(item.expiry_date);
+        const isDish = item.item_type === 'recipe';
+        const recipeInfo = !isDish ? '' : (item.recipe_name
+            ? `<small class="text-success d-block">📖 Recette : <bdi>${esc(item.recipe_name)}</bdi></small>`
+            : '<small class="text-muted d-block">Aucune recette associée</small>');
+        return `
+            <div class="stock-row">
+                <div>
+                    <strong>${displayName(item.name)}</strong>
+                    ${item.quantity ? `<span class="badge bg-light text-dark fw-normal ms-1"><bdi>${esc(item.quantity)}</bdi></span>` : ''}
+                    ${expiry ? `<small class="text-muted d-block">Péremption : ${esc(expiry.text)}${expiry.badge}</small>` : ''}
+                    ${recipeInfo}
+                    ${!isDish ? `<span class="d-block mt-1">${aisleTag('inventory', item.id, item.name)}</span>` : ''}
+                </div>
+                <div class="d-flex gap-1 flex-shrink-0">
+                    <button class="btn btn-sm btn-outline-primary" onclick="editInventory(${item.id})">Modifier</button>
+                    <button class="btn btn-sm btn-outline-warning text-dark fw-semibold" onclick="finishInventory(${item.id})">Fini</button>
+                </div>
+            </div>`;
+    }
+
+    function renderInventory() {
+        const all = inventoryCache;
+        const count = fn => all.filter(fn).length;
+        const chip = (kind, value, label, n) =>
+            `<button type="button" class="stock-chip ${stockView[kind] === value ? 'active' : ''}" data-v="${esc(value)}" aria-pressed="${stockView[kind] === value}" onclick="setStockView({${kind}: this.dataset.v})">${label}<span class="n">${n}</span></button>`;
+        const groupChip = (value, label) =>
+            `<button type="button" class="stock-chip ${stockView.groupBy === value ? 'active' : ''}" aria-pressed="${stockView.groupBy === value}" onclick="setStockView({groupBy: '${value}'})">${label}</button>`;
+
+        $('stock-controls').innerHTML = `
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                <span class="small text-muted">Regrouper par</span>${groupChip('location', 'Emplacement')}${groupChip('type', 'Type')}
+            </div>
+            <div class="d-flex flex-wrap gap-2 mb-2">
+                ${chip('loc', 'all', 'Tous les emplacements', all.length)}
+                ${STOCK_LOCATIONS.map(l => chip('loc', l.key, l.label, count(i => i.location === l.key))).join('')}
+            </div>
+            <div class="d-flex flex-wrap gap-2 mb-3">
+                ${chip('type', 'all', 'Tous les types', all.length)}
+                ${STOCK_TYPES.map(t => chip('type', t.key, t.label, count(i => stockTypeOf(i) === t.key))).join('')}
+            </div>`;
+
+        const container = $('inventory-list');
+        if (all.length === 0) {
             container.innerHTML = '<div class="text-center text-muted py-3">Le stock est vide. Coche un article dans les courses ou ajoute-en un ci-dessus.</div>';
             return;
         }
 
-        inventoryCache.forEach(item => {
-            let badgeClass = 'badge-frigo';
-            if (item.location === 'Congélateur') badgeClass = 'badge-congel';
-            if (item.location === 'Placard') badgeClass = 'badge-placard';
+        // Filtres, puis tri : péremption la plus proche d'abord
+        const filtered = all
+            .filter(i => (stockView.loc === 'all' || i.location === stockView.loc) &&
+                         (stockView.type === 'all' || stockTypeOf(i) === stockView.type))
+            .sort((a, b) => (a.expiry_date || '9999').localeCompare(b.expiry_date || '9999') || b.id - a.id);
+        if (filtered.length === 0) {
+            container.innerHTML = '<div class="text-center text-muted py-3">Aucun article pour ce filtre.</div>';
+            return;
+        }
 
-            const recipeInfo = item.item_type === 'recipe'
-                ? (item.recipe_name
-                    ? `<small class="text-success d-block ms-1">📖 Recette : <bdi>${esc(item.recipe_name)}</bdi></small>`
-                    : `<small class="text-muted d-block ms-1">Aucune recette associée</small>`)
-                : '';
-
-            const card = document.createElement('div');
-            card.className = 'card p-2 mb-2 d-flex flex-row justify-content-between align-items-center';
-            card.innerHTML = `
-                <div>
-                    <span class="badge ${badgeClass} me-2">${esc(item.location)}</span>
-                    <strong>${typeIcon(item.item_type)} ${displayName(item.name)}</strong>
-                    ${item.quantity ? '- <bdi>' + esc(item.quantity) + '</bdi>' : ''}
-                    ${item.expiry_date ? `<small class="text-muted d-block ms-1">Péremption : ${esc(item.expiry_date)}</small>` : ''}
-                    ${recipeInfo}
-                    ${item.item_type !== 'recipe' ? `<span class="d-block mt-1">${aisleTag('inventory', item.id, item.name)}</span>` : ''}
-                </div>
-                <div class="d-flex gap-1">
-                    <button class="btn btn-sm btn-outline-primary" onclick="editInventory(${item.id})">Modifier</button>
-                    <button class="btn btn-sm btn-outline-warning text-dark fw-semibold" onclick="finishInventory(${item.id})">Fini</button>
-                </div>
-            `;
-            container.appendChild(card);
-        });
+        const byLocation = stockView.groupBy !== 'type';
+        const topGroups = groupStock(filtered, byLocation ? STOCK_LOCATIONS : STOCK_TYPES, byLocation ? (i => i.location) : stockTypeOf);
+        container.innerHTML = topGroups.map(group => {
+            const key = stockView.groupBy + ':' + group.key;
+            const subGroups = groupStock(group.items, byLocation ? STOCK_TYPES : STOCK_LOCATIONS, byLocation ? stockTypeOf : (i => i.location));
+            const body = subGroups.map(sub =>
+                `<div class="stock-sub">${esc(sub.label)} <span class="fw-normal">· ${sub.items.length}</span></div>${sub.items.map(stockRowHTML).join('')}`
+            ).join('');
+            return `<details class="stock-group" ${collapsedStock.has(key) ? '' : 'open'} ontoggle="toggleStockGroup('${key}', this.open)">
+                <summary><span>${esc(group.label)}<span class="stock-count">${group.items.length}</span></span></summary>${body}
+            </details>`;
+        }).join('');
     }
 
     // Le choix de recette n'apparaît que pour un plat préparé
