@@ -10,8 +10,24 @@
     <style>
         /* Thème « Marché soleil » : jaune #FFC933, encre #1B2A22, fond #F6F4EC */
         body { background:#F6F4EC; color:#1B2A22; font-family:'Rubik','Segoe UI',Tahoma,Arial,sans-serif; padding-bottom:70px; }
-        .app-title { background:#FFC933; color:#1B2A22; font-weight:700; font-size:2rem; margin:-24px -12px 20px; padding:34px 20px 30px; border-radius:0 0 28px 28px; }
+        .app-title { position:relative; background:#FFC933; color:#1B2A22; margin:-24px -12px 20px; padding:34px 72px 30px 20px; border-radius:0 0 28px 28px; }
+        .app-title h1 { font-size:2rem; font-weight:700; margin:0; }
         .app-title small { display:block; font-size:.9rem; font-weight:400; }
+        /* Roue crantée et volet Paramètres */
+        .gear-btn { position:absolute; top:16px; right:16px; width:44px; height:44px; border:0; border-radius:50%; background:rgba(27,42,34,.12); color:#1B2A22; display:flex; align-items:center; justify-content:center; }
+        .gear-btn:hover { background:rgba(27,42,34,.22); }
+        .gear-btn svg { width:26px; height:26px; transition:transform .35s; }
+        .gear-btn:hover svg { transform:rotate(45deg); }
+        .settings-drawer { position:fixed; top:0; right:0; bottom:0; width:min(560px,100vw); background:#F6F4EC; z-index:1040; display:flex; flex-direction:column; box-shadow:-8px 0 24px rgba(27,42,34,.2); transform:translateX(100%); visibility:hidden; transition:transform .28s ease, visibility 0s linear .28s; }
+        .settings-drawer.open { transform:none; visibility:visible; transition:transform .28s ease, visibility 0s; }
+        .drawer-backdrop { position:fixed; inset:0; background:rgba(27,42,34,.45); z-index:1035; opacity:0; pointer-events:none; transition:opacity .28s; }
+        .drawer-backdrop.open { opacity:1; pointer-events:auto; }
+        .drawer-header { background:#FFC933; padding:16px 20px; display:flex; justify-content:space-between; align-items:center; }
+        .drawer-header h2 { font-size:1.25rem; font-weight:700; margin:0; }
+        .drawer-body { overflow-y:auto; padding:16px 16px 48px; flex:1; }
+        body.drawer-open { overflow:hidden; }
+        #settings-tab .nav-link { font-size:.8rem; padding:.5rem .2rem; }
+        @media (prefers-reduced-motion: reduce) { .settings-drawer, .drawer-backdrop, .gear-btn svg { transition:none; } }
         .text-muted { color:#5E6358 !important; }
         .text-success { color:#1B2A22 !important; }
         .card { border:0; border-radius:20px; box-shadow:0 1px 3px rgba(27,42,34,.08); margin-bottom:20px; }
@@ -70,7 +86,9 @@
 <body>
 
 <div class="container mt-4" style="max-width: 800px;">
-    <h1 class="app-title"><small>Famille</small>Mon garde-manger</h1>
+    <header class="app-title"><small>Famille</small><h1>Mon garde-manger</h1>
+        <button type="button" class="gear-btn" onclick="openSettings()" aria-label="Ouvrir les paramètres" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" fill-rule="evenodd" d="M19.18 10.21 L22.47 10.34 L22.47 13.66 L19.18 13.79 L18.34 15.81 L20.58 18.23 L18.23 20.58 L15.81 18.34 L13.79 19.18 L13.66 22.47 L10.34 22.47 L10.21 19.18 L8.19 18.34 L5.77 20.58 L3.42 18.23 L5.66 15.81 L4.82 13.79 L1.53 13.66 L1.53 10.34 L4.82 10.21 L5.66 8.19 L3.42 5.77 L5.77 3.42 L8.19 5.66 L10.21 4.82 L10.34 1.53 L13.66 1.53 L13.79 4.82 L15.81 5.66 L18.23 3.42 L20.58 5.77 L18.34 8.19 Z M12 8.4 a3.6 3.6 0 1 0 0.001 0 Z"/></svg></button>
+    </header>
 
     {% if user %}
     <div class="d-flex justify-content-between align-items-center mb-3 bg-white p-2 px-3 rounded shadow-sm">
@@ -98,9 +116,6 @@
         </li>
         <li class="nav-item" role="presentation">
             <button class="nav-link" id="tab-budget" data-bs-toggle="pill" data-bs-target="#budget" type="button">Budget</button>
-        </li>
-        <li class="nav-item" role="presentation">
-            <button class="nav-link" id="tab-settings" data-bs-toggle="pill" data-bs-target="#settings" type="button">Paramètres</button>
         </li>
     </ul>
 
@@ -166,11 +181,7 @@
                         </select>
                     </div>
                     <div class="col-6 col-md-2">
-                        <select id="inv-loc" class="form-select">
-                            <option value="Frigo">🧊 Frigo</option>
-                            <option value="Congélateur">❄️ Congélateur</option>
-                            <option value="Placard">🥫 Placard</option>
-                        </select>
+                        <select id="inv-loc" class="form-select"></select>
                     </div>
                     <div class="col-6 col-md-2">
                         <input type="date" id="inv-date" class="form-control" title="Date de péremption">
@@ -190,8 +201,44 @@
             <div id="inventory-list"></div>
         </div>
 
-        <!-- ONGLET 3 : PARAMÈTRES (administration de l'application) -->
-        <div class="tab-pane fade" id="settings">
+        <!-- ONGLET 3 : BUDGET -->
+        <div class="tab-pane fade" id="budget">
+            <div class="card p-3 text-center bg-success text-white">
+                <h6 class="text-uppercase mb-1">Dépenses du mois en cours</h6>
+                <h2 class="fw-bold mb-0" id="monthly-total">0.00 ₪</h2>
+            </div>
+
+            <div class="card p-3">
+                <form id="form-expense" class="row g-2">
+                    <div class="col-12 col-md-5">
+                        <input type="text" id="exp-desc" dir="auto" class="form-control" placeholder="Magasin / Détail (ex: Rami Levy)" required>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <input type="number" step="0.01" id="exp-amount" class="form-control" placeholder="Montant ₪" required>
+                    </div>
+                    <div class="col-6 col-md-2">
+                        <input type="date" id="exp-date" class="form-control">
+                    </div>
+                    <div class="col-12 col-md-2">
+                        <button type="submit" class="btn btn-dark w-100">Ajouter</button>
+                    </div>
+                </form>
+            </div>
+
+            <ul class="list-group shadow-sm" id="expense-list"></ul>
+        </div>
+
+    </div>
+</div>
+
+<!-- Paramètres : volet qui glisse depuis la droite (roue crantée) -->
+<div id="settings-backdrop" class="drawer-backdrop" onclick="closeSettings()"></div>
+<aside id="settings-drawer" class="settings-drawer" role="dialog" aria-modal="true" aria-labelledby="settings-title" aria-hidden="true" inert>
+    <div class="drawer-header">
+        <h2 id="settings-title">Paramètres</h2>
+        <button type="button" class="btn-close" aria-label="Fermer les paramètres" onclick="closeSettings()"></button>
+    </div>
+    <div class="drawer-body">
             <ul class="nav nav-pills nav-fill mb-3 bg-white p-2 rounded-pill shadow-sm" id="settings-tab" role="tablist">
             <li class="nav-item" role="presentation">
                 <button class="nav-link active" id="subtab-recipes" data-bs-toggle="pill" data-bs-target="#set-recipes" type="button">Recettes</button>
@@ -201,6 +248,9 @@
             </li>
             <li class="nav-item" role="presentation">
                 <button class="nav-link" id="subtab-aisles" data-bs-toggle="pill" data-bs-target="#set-aisles" type="button">Rayons</button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link" id="subtab-locations" data-bs-toggle="pill" data-bs-target="#set-locations" type="button">Emplacements</button>
             </li>
             <li class="nav-item" role="presentation">
                 <button class="nav-link" id="subtab-users" data-bs-toggle="pill" data-bs-target="#set-users" type="button">Utilisateurs</button>
@@ -263,6 +313,27 @@
                 </form>
             </div>
                 </div>
+                <div class="tab-pane fade" id="set-locations">
+            <div class="card p-3">
+                <h6 class="fw-bold mb-1">Emplacements de rangement</h6>
+                <p class="small text-muted mb-2">Là où tu ranges tes articles (frigo, placard, buanderie…). Renommer un emplacement met aussi à jour les articles qui y sont rangés.</p>
+                <div class="list-group mb-3" id="location-list"></div>
+                <form id="form-location" class="row g-2">
+                    <div class="col-3 col-md-2">
+                        <input type="text" id="loc-add-icon" class="form-control text-center" placeholder="🧺" maxlength="4" aria-label="Icône">
+                    </div>
+                    <div class="col-9 col-md-4">
+                        <input type="text" id="loc-add-fr" dir="auto" class="form-control" placeholder="Français (ex: Cave)">
+                    </div>
+                    <div class="col-8 col-md-4">
+                        <input type="text" id="loc-add-he" dir="auto" class="form-control" placeholder="עברית (למשל: מרתף)">
+                    </div>
+                    <div class="col-4 col-md-2">
+                        <button type="submit" class="btn btn-success w-100">Ajouter</button>
+                    </div>
+                </form>
+            </div>
+                </div>
                 <div class="tab-pane fade" id="set-users">
             <div class="card p-3">
                 <h6 class="fw-bold mb-1">Comptes Google autorisés</h6>
@@ -279,37 +350,8 @@
             </div>
                 </div>
             </div>
-        </div>
-
-        <!-- ONGLET 4 : BUDGET -->
-        <div class="tab-pane fade" id="budget">
-            <div class="card p-3 text-center bg-success text-white">
-                <h6 class="text-uppercase mb-1">Dépenses du mois en cours</h6>
-                <h2 class="fw-bold mb-0" id="monthly-total">0.00 ₪</h2>
-            </div>
-
-            <div class="card p-3">
-                <form id="form-expense" class="row g-2">
-                    <div class="col-12 col-md-5">
-                        <input type="text" id="exp-desc" dir="auto" class="form-control" placeholder="Magasin / Détail (ex: Rami Levy)" required>
-                    </div>
-                    <div class="col-6 col-md-3">
-                        <input type="number" step="0.01" id="exp-amount" class="form-control" placeholder="Montant ₪" required>
-                    </div>
-                    <div class="col-6 col-md-2">
-                        <input type="date" id="exp-date" class="form-control">
-                    </div>
-                    <div class="col-12 col-md-2">
-                        <button type="submit" class="btn btn-dark w-100">Ajouter</button>
-                    </div>
-                </form>
-            </div>
-
-            <ul class="list-group shadow-sm" id="expense-list"></ul>
-        </div>
-
     </div>
-</div>
+</aside>
 
 <!-- Modal d'édition unique (courses / stock / dépenses) -->
 <div class="modal fade" id="editModal" tabindex="-1" aria-hidden="true">
@@ -341,11 +383,7 @@
                 </div>
                 <div class="mb-3" id="field-loc-container" style="display:none;">
                     <label class="form-label text-muted small">Emplacement</label>
-                    <select id="modal-edit-loc" class="form-select">
-                        <option value="Frigo">🧊 Frigo</option>
-                        <option value="Congélateur">❄️ Congélateur</option>
-                        <option value="Placard">🥫 Placard</option>
-                    </select>
+                    <select id="modal-edit-loc" class="form-select"></select>
                 </div>
                 <div class="mb-3" id="field-type-container">
                     <label class="form-label text-muted small">Type</label>
@@ -376,11 +414,7 @@
                 <p class="mb-3">Où rangez-vous <strong id="buy-item-name" dir="auto"></strong> ?</p>
                 <div class="mb-3">
                     <label class="form-label text-muted small">Emplacement</label>
-                    <select id="buy-loc" class="form-select">
-                        <option value="Frigo">🧊 Frigo</option>
-                        <option value="Congélateur">❄️ Congélateur</option>
-                        <option value="Placard">🥫 Placard</option>
-                    </select>
+                    <select id="buy-loc" class="form-select"></select>
                 </div>
                 <div class="mb-2">
                     <label class="form-label text-muted small">Date de péremption (facultatif)</label>
@@ -541,6 +575,37 @@
     </div>
 </div>
 
+<!-- Modal : modification d'un emplacement -->
+<div class="modal fade" id="locationModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow">
+            <div class="modal-header bg-success text-white">
+                <h5 class="modal-title">Modifier l'emplacement</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Fermer"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="loc-edit-id">
+                <div class="mb-3">
+                    <label class="form-label text-muted small">Icône</label>
+                    <input type="text" id="loc-edit-icon" class="form-control" maxlength="4">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label text-muted small">Français</label>
+                    <input type="text" id="loc-edit-fr" dir="auto" class="form-control">
+                </div>
+                <div class="mb-2">
+                    <label class="form-label text-muted small">עברית</label>
+                    <input type="text" id="loc-edit-he" dir="auto" class="form-control">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Annuler</button>
+                <button type="button" class="btn btn-success" onclick="saveLocation()">Enregistrer</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <!-- Modal : modification d'un rayon -->
 <div class="modal fade" id="categoryModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
@@ -639,6 +704,12 @@
     let recipesCache = [];
     let termsCache = [];
     let categoriesCache = [];
+    let locationsCache = [];
+    const DEFAULT_LOCATIONS = [   // repli si /api/locations est indisponible (migration_v7.sql pas encore lancé)
+        { id: null, name_fr: 'Frigo', name_he: 'מקרר', icon: '🧊' },
+        { id: null, name_fr: 'Congélateur', name_he: 'מקפיא', icon: '❄️' },
+        { id: null, name_fr: 'Placard', name_he: 'ארון', icon: '🥫' }
+    ];
     let exactIndex = new Map();   // mot exact -> terme
     let stemIndex = new Map();    // mot sans pluriel -> terme
     let displayMode = 'both';
@@ -690,6 +761,8 @@
     async function loadTerms() {
         termsCache = await fetchJson('/api/terms', []);
         categoriesCache = await fetchJson('/api/categories', []);
+        const loadedLocations = await fetchJson('/api/locations', null);
+        locationsCache = loadedLocations && loadedLocations.length ? loadedLocations : DEFAULT_LOCATIONS;
         exactIndex = new Map();
         stemIndex = new Map();
         termsCache.forEach(t => {
@@ -707,6 +780,7 @@
             return options;
         }).join('');
         fillCategorySelects();
+        fillLocationSelects();
     }
 
     function rerenderAll() {
@@ -714,6 +788,7 @@
         renderInventory();
         renderRecipes();
         renderGlossary();
+        fillLocationSelects();
     }
 
     $('display-mode').value = displayMode;
@@ -762,7 +837,7 @@
         } else if (kind === 'inventory') {
             $('label-date').innerText = 'Date de péremption';
             $('modal-edit-qty').value = item.quantity || '';
-            $('modal-edit-loc').value = item.location;
+            setSelectValue($('modal-edit-loc'), item.location);
             $('modal-edit-date').value = item.expiry_date || '';
             fillTypeSelect($('modal-edit-item-type'), ['ingredient', 'recipe', 'household'], item.item_type);
             fillRecipeSelect($('modal-edit-recipe'), item.recipe_id);
@@ -993,6 +1068,8 @@
 
     // Cochage : on demande l'emplacement, puis l'article est ajouté au stock
     let pendingBuy = null; // { id, checkbox, confirmed }
+    let lastBuyLocation = {};
+    try { lastBuyLocation = JSON.parse(localStorage.getItem('lastBuyLocation') || '{}'); } catch (e) {}
 
     async function onShoppingToggle(id, checkbox) {
         const item = shoppingCache.find(i => i.id === id);
@@ -1001,7 +1078,10 @@
         if (checkbox.checked) {
             pendingBuy = { id, checkbox, confirmed: false };
             $('buy-item-name').innerHTML = displayName(item.name) + (item.quantity ? ' (<bdi>' + esc(item.quantity) + '</bdi>)' : '');
-            $('buy-loc').value = item.item_type === 'household' ? 'Placard' : 'Frigo';
+            // Dernier emplacement choisi pour ce type d'article, sinon le premier de la liste
+            const remembered = lastBuyLocation[item.item_type === 'household' ? 'household' : 'ingredient'];
+            const buySelect = $('buy-loc');
+            buySelect.value = [...buySelect.options].some(o => o.value === remembered) ? remembered : (buySelect.options[0] ? buySelect.options[0].value : '');
             $('buy-date').value = '';
             modal('buyModal').show();
         } else {
@@ -1019,6 +1099,9 @@
         if (!pendingBuy) return;
         pendingBuy.confirmed = true;
         const id = pendingBuy.id;
+        const boughtItem = shoppingCache.find(i => i.id === id);
+        lastBuyLocation[boughtItem && boughtItem.item_type === 'household' ? 'household' : 'ingredient'] = $('buy-loc').value;
+        try { localStorage.setItem('lastBuyLocation', JSON.stringify(lastBuyLocation)); } catch (e) {}
         await api(`/api/shopping/${id}/buy`, 'POST', {
             location: $('buy-loc').value,
             expiry_date: $('buy-date').value
@@ -1152,11 +1235,7 @@
     }
 
     // Présentation du stock : emplacement puis rayon, ou rayon puis emplacement
-    const STOCK_LOCATIONS = [
-        { key: 'Frigo', label: '🧊 Frigo' },
-        { key: 'Congélateur', label: '❄️ Congélateur' },
-        { key: 'Placard', label: '🥫 Placard' }
-    ];
+    const stockLocations = () => locationsCache.map(l => ({ key: locationKey(l), label: locationLabel(l) }));
     let stockView = { groupBy: 'location', loc: 'all', aisle: 'all' };
     try { Object.assign(stockView, JSON.parse(localStorage.getItem('stockView') || '{}')); } catch (e) {}
     if (stockView.groupBy !== 'aisle') stockView.groupBy = 'location';   // anciennes valeurs (« type »)
@@ -1235,6 +1314,7 @@
         const all = inventoryCache;
         const count = fn => all.filter(fn).length;
         const aisleDefs = stockAisleDefs();
+        const locDefs = stockLocations();
         if (stockView.aisle !== 'all' && !aisleDefs.some(d => d.key === stockView.aisle)) stockView.aisle = 'all';
 
         const chip = (kind, value, label, n) =>
@@ -1252,7 +1332,7 @@
         const option = (value, label, current) => `<option value="${esc(value)}" ${current === value ? 'selected' : ''}>${label}</option>`;
         const locSelect = `<select class="form-select form-select-sm" aria-label="Filtrer par emplacement" onchange="setStockView({loc: this.value})">` +
             option('all', 'Emplacement : tous', stockView.loc) +
-            STOCK_LOCATIONS.map(l => option(l.key, `${esc(l.label)} (${count(i => i.location === l.key)})`, stockView.loc)).join('') + '</select>';
+            locDefs.map(l => option(l.key, `${esc(l.label)} (${count(i => i.location === l.key)})`, stockView.loc)).join('') + '</select>';
         const aisleSelect = `<select class="form-select form-select-sm" aria-label="Filtrer par rayon" onchange="setStockView({aisle: this.value})">` +
             option('all', 'Rayon : tous', stockView.aisle) +
             aisleList.map(x => option(x.d.key, `${esc(x.d.label)} (${x.n})`, stockView.aisle)).join('') + '</select>';
@@ -1264,7 +1344,7 @@
             <div class="d-none d-md-block">
                 <div class="d-flex flex-wrap gap-2 mb-2">
                     ${chip('loc', 'all', 'Tous les emplacements', all.length)}
-                    ${STOCK_LOCATIONS.map(l => chip('loc', l.key, l.label, count(i => i.location === l.key))).join('')}
+                    ${locDefs.map(l => chip('loc', l.key, l.label, count(i => i.location === l.key))).join('')}
                 </div>
                 <div class="d-flex flex-wrap gap-2 mb-3">
                     ${chip('aisle', 'all', 'Tous les rayons', all.length)}${aisleChips}
@@ -1293,10 +1373,10 @@
 
         const byLocation = stockView.groupBy !== 'aisle';
         const locationOf = i => i.location;
-        const topGroups = groupStock(filtered, byLocation ? STOCK_LOCATIONS : aisleDefs, byLocation ? locationOf : stockAisleOf);
+        const topGroups = groupStock(filtered, byLocation ? locDefs : aisleDefs, byLocation ? locationOf : stockAisleOf);
         container.innerHTML = topGroups.map(group => {
             const key = stockView.groupBy + ':' + group.key;
-            const subGroups = groupStock(group.items, byLocation ? aisleDefs : STOCK_LOCATIONS, byLocation ? stockAisleOf : locationOf);
+            const subGroups = groupStock(group.items, byLocation ? aisleDefs : locDefs, byLocation ? stockAisleOf : locationOf);
             const body = subGroups.map(sub =>
                 `<div class="stock-sub">${esc(sub.label)} <span class="fw-normal">· ${sub.items.length}</span></div>${sub.items.map(stockRowHTML).join('')}`
             ).join('');
@@ -1524,6 +1604,7 @@
 
     function renderGlossary() {
         renderCategories();
+        renderLocations();
         const q = norm($('glossary-search').value);
         const rows = termsCache.filter(t => !q || norm(t.fr).includes(q) || norm(t.he).includes(q));
 
@@ -1609,6 +1690,133 @@
         await loadTerms();
         rerenderAll();
         showToast('Mot ajouté au glossaire ✔');
+    });
+
+    // ---------- EMPLACEMENTS DE RANGEMENT ----------
+    // Le stock mémorise le nom de l'emplacement (français, sinon hébreu)
+    const locationKey = l => l.name_fr || l.name_he;
+    function locationParts(l) {
+        if (displayMode === 'he') return [l.name_he || l.name_fr];
+        if (displayMode === 'fr') return [l.name_fr || l.name_he];
+        return [l.name_fr, l.name_he].filter(Boolean);
+    }
+    const locationLabel = l => (l.icon ? l.icon + ' ' : '') + locationParts(l).join(' · ');
+
+    function setSelectValue(select, value) {
+        if (![...select.options].some(o => o.value === value)) select.add(new Option(value, value));
+        select.value = value;
+    }
+
+    // Listes déroulantes d'emplacement (ajout au stock, modification, rangement à l'achat)
+    function fillLocationSelects() {
+        ['inv-loc', 'modal-edit-loc', 'buy-loc'].forEach(id => {
+            const select = $(id);
+            const previous = select.value;
+            select.innerHTML = locationsCache.map(l => `<option value="${esc(locationKey(l))}">${esc(locationLabel(l))}</option>`).join('');
+            if (previous) setSelectValue(select, previous);
+        });
+    }
+
+    function renderLocations() {
+        const usingFallback = locationsCache.some(l => l.id == null);
+        const last = locationsCache.length - 1;
+        $('location-list').innerHTML = (usingFallback
+            ? '<div class="list-group-item small text-muted">Liste par défaut : lance migration_v7.sql dans Supabase pour pouvoir la modifier.</div>' : '') +
+            locationsCache.map((l, i) => `
+                <div class="list-group-item d-flex justify-content-between align-items-center gap-2">
+                    <div>${esc(l.icon || '')} <strong>${l.name_fr ? `<bdi>${esc(l.name_fr)}</bdi>` : ''}</strong>
+                        ${l.name_fr && l.name_he ? '<span class="text-muted">·</span>' : ''}
+                        ${l.name_he ? `<bdi>${esc(l.name_he)}</bdi>` : ''}</div>
+                    ${usingFallback ? '' : `<div class="d-flex gap-1 flex-shrink-0">
+                        <button class="btn btn-sm btn-outline-secondary" onclick="moveLocation(${l.id}, -1)" ${i === 0 ? 'disabled' : ''} aria-label="Monter">▲</button>
+                        <button class="btn btn-sm btn-outline-secondary" onclick="moveLocation(${l.id}, 1)" ${i === last ? 'disabled' : ''} aria-label="Descendre">▼</button>
+                        <button class="btn btn-sm btn-outline-primary" onclick="openLocationModal(${l.id})">Modifier</button>
+                        <button class="btn btn-sm btn-outline-danger" onclick="deleteLocation(${l.id})" aria-label="Supprimer">✕</button>
+                    </div>`}
+                </div>`).join('');
+    }
+
+    async function refreshAfterLocationChange() {
+        await loadTerms();
+        await loadInventory();   // un renommage modifie aussi l'emplacement des articles
+        rerenderAll();
+    }
+
+    async function moveLocation(id, direction) {
+        const ids = locationsCache.map(l => l.id);
+        const from = ids.indexOf(id);
+        const to = from + direction;
+        if (from < 0 || to < 0 || to >= ids.length) return;
+        [ids[from], ids[to]] = [ids[to], ids[from]];
+        await api('/api/locations/reorder', 'POST', { ids });
+        await refreshAfterLocationChange();
+    }
+
+    function openLocationModal(id) {
+        const loc = locationsCache.find(l => l.id === id);
+        if (!loc) return;
+        $('loc-edit-id').value = loc.id;
+        $('loc-edit-icon').value = loc.icon || '';
+        $('loc-edit-fr').value = loc.name_fr || '';
+        $('loc-edit-he').value = loc.name_he || '';
+        modal('locationModal').show();
+    }
+
+    async function saveLocation() {
+        await api(`/api/locations/${$('loc-edit-id').value}`, 'PUT', {
+            icon: $('loc-edit-icon').value, name_fr: $('loc-edit-fr').value, name_he: $('loc-edit-he').value
+        });
+        modal('locationModal').hide();
+        await refreshAfterLocationChange();
+        showToast('Emplacement mis à jour ✔');
+    }
+
+    async function deleteLocation(id) {
+        const loc = locationsCache.find(l => l.id === id);
+        if (!loc || !confirm(`Supprimer l'emplacement "${locationParts(loc)[0]}" ?`)) return;
+        await api(`/api/locations/${id}`, 'DELETE');
+        await refreshAfterLocationChange();
+    }
+
+    $('form-location').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        await api('/api/locations', 'POST', {
+            icon: $('loc-add-icon').value, name_fr: $('loc-add-fr').value, name_he: $('loc-add-he').value
+        });
+        e.target.reset();
+        await refreshAfterLocationChange();
+        showToast('Emplacement ajouté ✔');
+    });
+
+    // ---------- VOLET PARAMÈTRES ----------
+    let settingsOpener = null;
+
+    function openSettings() {
+        settingsOpener = document.activeElement;
+        const drawer = $('settings-drawer');
+        document.querySelector('body > .container').inert = true;   // la page derrière n'est plus accessible au clavier
+        drawer.inert = false;
+        drawer.setAttribute('aria-hidden', 'false');
+        drawer.classList.add('open');
+        $('settings-backdrop').classList.add('open');
+        document.body.classList.add('drawer-open');
+        drawer.querySelector('.btn-close').focus();
+    }
+
+    function closeSettings() {
+        const drawer = $('settings-drawer');
+        drawer.classList.remove('open');
+        $('settings-backdrop').classList.remove('open');
+        document.body.classList.remove('drawer-open');
+        drawer.inert = true;
+        drawer.setAttribute('aria-hidden', 'true');
+        document.querySelector('body > .container').inert = false;
+        if (settingsOpener && settingsOpener.focus) settingsOpener.focus();
+    }
+
+    // Échap ferme le volet (sauf si une fenêtre de saisie est ouverte par-dessus)
+    document.addEventListener('keydown', e => {
+        if (e.key === 'Escape' && $('settings-drawer').classList.contains('open') && !document.querySelector('.modal.show')) closeSettings();
     });
 
     // ---------- UTILISATEURS AUTORISÉS (Paramètres) ----------
