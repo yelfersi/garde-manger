@@ -97,13 +97,10 @@
             <button class="nav-link" id="tab-stock" data-bs-toggle="pill" data-bs-target="#stock" type="button">Stocks</button>
         </li>
         <li class="nav-item" role="presentation">
-            <button class="nav-link" id="tab-recipes" data-bs-toggle="pill" data-bs-target="#recipes" type="button">Recettes</button>
-        </li>
-        <li class="nav-item" role="presentation">
-            <button class="nav-link" id="tab-glossary" data-bs-toggle="pill" data-bs-target="#glossary" type="button">Glossaire</button>
-        </li>
-        <li class="nav-item" role="presentation">
             <button class="nav-link" id="tab-budget" data-bs-toggle="pill" data-bs-target="#budget" type="button">Budget</button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="tab-settings" data-bs-toggle="pill" data-bs-target="#settings" type="button">Paramètres</button>
         </li>
     </ul>
 
@@ -193,37 +190,31 @@
             <div id="inventory-list"></div>
         </div>
 
-        <!-- ONGLET 3 : RECETTES -->
-        <div class="tab-pane fade" id="recipes">
+        <!-- ONGLET 3 : PARAMÈTRES (administration de l'application) -->
+        <div class="tab-pane fade" id="settings">
+            <ul class="nav nav-pills nav-fill mb-3 bg-white p-2 rounded-pill shadow-sm" id="settings-tab" role="tablist">
+            <li class="nav-item" role="presentation">
+                <button class="nav-link active" id="subtab-recipes" data-bs-toggle="pill" data-bs-target="#set-recipes" type="button">Recettes</button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link" id="subtab-glossary" data-bs-toggle="pill" data-bs-target="#set-glossary" type="button">Glossaire</button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link" id="subtab-aisles" data-bs-toggle="pill" data-bs-target="#set-aisles" type="button">Rayons</button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link" id="subtab-users" data-bs-toggle="pill" data-bs-target="#set-users" type="button">Utilisateurs</button>
+            </li>
+            </ul>
+            <div class="tab-content">
+                <div class="tab-pane fade show active" id="set-recipes">
             <div class="d-flex gap-2 mb-3">
                 <button class="btn btn-success flex-fill" onclick="openRecipeModal()">+ Nouvelle recette</button>
                 <button class="btn btn-outline-success flex-fill" onclick="openImportModal()">📥 Importer des recettes</button>
             </div>
             <div id="recipe-list"></div>
-        </div>
-
-        <!-- ONGLET 4 : GLOSSAIRE -->
-        <div class="tab-pane fade" id="glossary">
-            <div class="card p-3">
-                <h6 class="fw-bold mb-1">Rayons du supermarché</h6>
-                <p class="small text-muted mb-2">Ils servent au tri de la liste de courses, dans l'ordre du magasin (flèches pour le changer).</p>
-                <div class="list-group mb-3" id="category-list"></div>
-                <form id="form-category" class="row g-2">
-                    <div class="col-3 col-md-2">
-                        <input type="text" id="cat-add-icon" class="form-control text-center" placeholder="🍞" maxlength="4" aria-label="Icône">
-                    </div>
-                    <div class="col-9 col-md-4">
-                        <input type="text" id="cat-add-fr" dir="auto" class="form-control" placeholder="Français (ex: Boulangerie)">
-                    </div>
-                    <div class="col-8 col-md-4">
-                        <input type="text" id="cat-add-he" dir="auto" class="form-control" placeholder="עברית (למשל: מאפים)">
-                    </div>
-                    <div class="col-4 col-md-2">
-                        <button type="submit" class="btn btn-success w-100">Ajouter</button>
-                    </div>
-                </form>
-            </div>
-
+                </div>
+                <div class="tab-pane fade" id="set-glossary">
             <div class="card p-3">
                 <form id="form-term" class="row g-2">
                     <div class="col-12 col-md-4">
@@ -250,9 +241,47 @@
             <input type="search" id="glossary-search" dir="auto" class="form-control mb-2" placeholder="Rechercher un mot…" aria-label="Rechercher dans le glossaire">
             <div class="small text-muted mb-2 px-1" id="glossary-count"></div>
             <div class="list-group shadow-sm glossary-scroll" id="glossary-list"></div>
+                </div>
+                <div class="tab-pane fade" id="set-aisles">
+            <div class="card p-3">
+                <h6 class="fw-bold mb-1">Rayons du supermarché</h6>
+                <p class="small text-muted mb-2">Ils servent au tri de la liste de courses, dans l'ordre du magasin (flèches pour le changer).</p>
+                <div class="list-group mb-3" id="category-list"></div>
+                <form id="form-category" class="row g-2">
+                    <div class="col-3 col-md-2">
+                        <input type="text" id="cat-add-icon" class="form-control text-center" placeholder="🍞" maxlength="4" aria-label="Icône">
+                    </div>
+                    <div class="col-9 col-md-4">
+                        <input type="text" id="cat-add-fr" dir="auto" class="form-control" placeholder="Français (ex: Boulangerie)">
+                    </div>
+                    <div class="col-8 col-md-4">
+                        <input type="text" id="cat-add-he" dir="auto" class="form-control" placeholder="עברית (למשל: מאפים)">
+                    </div>
+                    <div class="col-4 col-md-2">
+                        <button type="submit" class="btn btn-success w-100">Ajouter</button>
+                    </div>
+                </form>
+            </div>
+                </div>
+                <div class="tab-pane fade" id="set-users">
+            <div class="card p-3">
+                <h6 class="fw-bold mb-1">Comptes Google autorisés</h6>
+                <p class="small text-muted mb-2">Seules ces adresses peuvent se connecter à l'application. Tu ne peux pas retirer ton propre accès.</p>
+                <div class="list-group mb-3" id="user-list"></div>
+                <form id="form-user" class="row g-2">
+                    <div class="col-12 col-md-9">
+                        <input type="email" id="user-add-email" class="form-control" placeholder="adresse@gmail.com" required aria-label="Adresse Google à autoriser">
+                    </div>
+                    <div class="col-12 col-md-3">
+                        <button type="submit" class="btn btn-success w-100">Autoriser</button>
+                    </div>
+                </form>
+            </div>
+                </div>
+            </div>
         </div>
 
-        <!-- ONGLET 5 : BUDGET -->
+        <!-- ONGLET 4 : BUDGET -->
         <div class="tab-pane fade" id="budget">
             <div class="card p-3 text-center bg-success text-white">
                 <h6 class="text-uppercase mb-1">Dépenses du mois en cours</h6>
@@ -1581,6 +1610,48 @@
         rerenderAll();
         showToast('Mot ajouté au glossaire ✔');
     });
+
+    // ---------- UTILISATEURS AUTORISÉS (Paramètres) ----------
+    const CURRENT_EMAIL = {{ (user.get('email') if user else '') | tojson }};
+    let usersCache = [];
+
+    async function loadUsers() {
+        const rows = await fetchJson('/api/users', null);
+        if (rows === null) return;
+        usersCache = rows;
+        renderUsers();
+    }
+
+    function renderUsers() {
+        $('user-list').innerHTML = usersCache.length === 0
+            ? '<div class="list-group-item text-center text-muted py-2">Aucun compte enregistré.</div>'
+            : usersCache.map(u => {
+                const isMe = (u.email || '').toLowerCase() === (CURRENT_EMAIL || '').toLowerCase();
+                return `
+                <div class="list-group-item d-flex justify-content-between align-items-center gap-2">
+                    <div><bdi dir="ltr">${esc(u.email)}</bdi>${isMe ? ' <span class="badge text-bg-warning ms-1">Toi</span>' : ''}</div>
+                    <button class="btn btn-sm btn-outline-danger" onclick="deleteUser(${u.id})" ${isMe || usersCache.length <= 1 ? 'disabled' : ''}>Retirer</button>
+                </div>`;
+            }).join('');
+    }
+
+    async function deleteUser(id) {
+        const user = usersCache.find(u => u.id === id);
+        if (!user || !confirm(`Retirer l'accès de ${user.email} ?\nCette personne ne pourra plus se connecter (une session déjà ouverte reste valable jusqu'à sa déconnexion).`)) return;
+        await api(`/api/users/${id}`, 'DELETE');
+        loadUsers();
+    }
+
+    $('form-user').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        await api('/api/users', 'POST', { email: $('user-add-email').value });
+        e.target.reset();
+        showToast('Compte autorisé ✔');
+        loadUsers();
+    });
+
+    // La liste est chargée à l'ouverture de l'onglet Utilisateurs
+    $('subtab-users').addEventListener('shown.bs.tab', loadUsers);
 
     // ---------- BUDGET ----------
     async function loadExpenses() {
