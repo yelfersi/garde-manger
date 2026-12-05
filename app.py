@@ -32,6 +32,14 @@ DATABASE_URL = os.environ['DATABASE_URL']
 
 ITEM_TYPES_SHOPPING = ('ingredient', 'household')
 ITEM_TYPES_STOCK = ('ingredient', 'household', 'recipe')
+# Emplacements créés au premier démarrage (ensuite gérés dans Paramètres > Emplacements)
+DEFAULT_LOCATIONS = (
+    ('Frigo', 'מקרר', '🧊'),
+    ('Congélateur', 'מקפיא', '❄️'),
+    ('Placard', 'ארון', '🥫'),
+    ('Buanderie', 'חדר כביסה', '🧺'),
+    ('Panier à étages', 'סל קומות', '🧅'),
+)
 # Filet de sécurité : utilisé seulement si la table allowed_users est absente ou vide
 # (la liste réelle se gère dans Paramètres > Utilisateurs)
 DEFAULT_ALLOWED_USERS = (
@@ -209,6 +217,25 @@ def init_db():
           ingredient_name TEXT NOT NULL
       )
     """)
+    # V7 : emplacements de rangement
+    cursor.execute("""
+      CREATE TABLE IF NOT EXISTS locations (
+          id BIGSERIAL PRIMARY KEY,
+          name_fr TEXT,
+          name_he TEXT,
+          icon TEXT,
+          sort_order INTEGER NOT NULL DEFAULT 0,
+          created_at TIMESTAMPTZ DEFAULT now(),
+          CONSTRAINT locations_has_a_name CHECK (name_fr IS NOT NULL OR name_he IS NOT NULL)
+      )
+    """)
+    cursor.execute('SELECT count(*) AS n FROM locations')
+    if cursor.fetchone()['n'] == 0:
+      for position, (name_fr, name_he, icon) in enumerate(DEFAULT_LOCATIONS, start=1):
+        cursor.execute(
+            'INSERT INTO locations (name_fr, name_he, icon, sort_order) VALUES (%s, %s, %s, %s)',
+            (name_fr, name_he, icon, position * 10),
+        )
     # V6 : comptes Google autorisés
     cursor.execute("""
       CREATE TABLE IF NOT EXISTS allowed_users (
@@ -882,6 +909,107 @@ def reorder_categories():
         cursor.execute(
             'UPDATE categories SET sort_order = %s WHERE id = %s',
             (position * 10, category_id),
+        )
+  return jsonify({'status': 'success'})
+
+
+# --- API : EMPLACEMENTS DE RANGEMENT ---
+# Le stock mémorise le NOM de l'emplacement (français, sinon hébreu) : renommer
+# un emplacement met donc aussi à jour les articles qui y sont rangés.
+def location_key(name_fr, name_he):
+  return name_fr or name_he
+
+
+def find_location_conflict(cursor, fr, he, exclude_id=None):
+  wanted = {norm_text(w): w for w in (fr, he) if w}
+  cursor.execute('SELECT id, name_fr, name_he FROM locations')
+  for row in cursor.fetchall():
+    if row['id'] == exclude_id:
+      continue
+    for word in (row['name_fr'], row['name_he']):
+      if word and norm_text(word) in wanted:
+        return wanted[norm_text(word)]
+  return None
+
+
+@app.route('/api/locations', methods=['GET'])
+def get_locations():
+  with db() as cursor:
+    cursor.execute(
+        'SELECT id, name_fr, name_he, icon, sort_order FROM locations ORDER BY sort_order, id'
+    )
+    rows = cursor.fetchall()
+  return jsonify([dict(row) for row in rows])
+
+
+@app.route('/api/locations', methods=['POST'])
+def create_location():
+  fr, he, icon = clean_category_payload(request.json or {})
+  if not fr and not he:
+    return jsonify({'status': 'error', 'message': "Donne un nom à l'emplacement."}), 400
+  with db() as cursor:
+    conflict = find_location_conflict(cursor, fr, he)
+    if conflict:
+      return jsonify({'status': 'error',
+                      'message': f"L'emplacement « {conflict} » existe déjà."}), 409
+    cursor.execute(
+        """
+        INSERT INTO locations (name_fr, name_he, icon, sort_order)
+        VALUES (%s, %s, %s, (SELECT COALESCE(MAX(sort_order), 0) + 10 FROM locations))
+        RETURNING id
+        """,
+        (fr, he, icon),
+    )
+    location_id = cursor.fetchone()['id']
+  return jsonify({'status': 'success', 'id': location_id})
+
+
+@app.route('/api/locations/<int:location_id>', methods=['PUT', 'DELETE'])
+def update_location(location_id):
+  with db() as cursor:
+    cursor.execute('SELECT name_fr, name_he FROM locations WHERE id = %s', (location_id,))
+    current = cursor.fetchone()
+    if not current:
+      return jsonify({'status': 'error', 'message': 'Emplacement introuvable.'}), 404
+    old_key = location_key(current['name_fr'], current['name_he'])
+
+    if request.method == 'PUT':
+      fr, he, icon = clean_category_payload(request.json or {})
+      if not fr and not he:
+        return jsonify({'status': 'error', 'message': "Donne un nom à l'emplacement."}), 400
+      conflict = find_location_conflict(cursor, fr, he, exclude_id=location_id)
+      if conflict:
+        return jsonify({'status': 'error',
+                        'message': f"L'emplacement « {conflict} » existe déjà."}), 409
+      cursor.execute(
+          'UPDATE locations SET name_fr = %s, name_he = %s, icon = %s WHERE id = %s',
+          (fr, he, icon, location_id),
+      )
+      new_key = location_key(fr, he)
+      if new_key != old_key:
+        cursor.execute('UPDATE inventory SET location = %s WHERE location = %s', (new_key, old_key))
+    else:
+      cursor.execute('SELECT count(*) AS n FROM inventory WHERE location = %s', (old_key,))
+      in_use = cursor.fetchone()['n']
+      if in_use:
+        return jsonify({'status': 'error',
+                        'message': f'{in_use} article(s) sont rangés ici : déplace-les d\'abord.'}), 409
+      cursor.execute('SELECT count(*) AS n FROM locations')
+      if cursor.fetchone()['n'] <= 1:
+        return jsonify({'status': 'error',
+                        'message': 'Il doit rester au moins un emplacement.'}), 400
+      cursor.execute('DELETE FROM locations WHERE id = %s', (location_id,))
+  return jsonify({'status': 'success'})
+
+
+@app.route('/api/locations/reorder', methods=['POST'])
+def reorder_locations():
+  ids = [to_int_or_none(i) for i in (request.json or {}).get('ids') or []]
+  with db() as cursor:
+    for position, location_id in enumerate(ids, start=1):
+      if location_id is not None:
+        cursor.execute(
+            'UPDATE locations SET sort_order = %s WHERE id = %s', (position * 10, location_id)
         )
   return jsonify({'status': 'success'})
 
