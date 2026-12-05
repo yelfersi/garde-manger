@@ -32,6 +32,13 @@ DATABASE_URL = os.environ['DATABASE_URL']
 
 ITEM_TYPES_SHOPPING = ('ingredient', 'household')
 ITEM_TYPES_STOCK = ('ingredient', 'household', 'recipe')
+# Filet de sécurité : utilisé seulement si la table allowed_users est absente ou vide
+# (la liste réelle se gère dans Paramètres > Utilisateurs)
+DEFAULT_ALLOWED_USERS = (
+    'yelfersi@gmail.com',
+    'e.0548041564@gmail.com',
+    'edenrelfersi@gmail.com',
+)
 
 
 # --- OUTILS ---
@@ -143,6 +150,20 @@ def item_key(name, index):
   return ('t', term_id) if term_id else ('n', stem_text(name))
 
 
+def get_allowed_emails():
+  """Comptes Google autorisés : table allowed_users, avec repli sur la liste par défaut.
+
+  Le repli évite de se retrouver enfermé dehors si la table n'existe pas encore ou est vide.
+  """
+  try:
+    with db() as cursor:
+      cursor.execute('SELECT lower(email) AS email FROM allowed_users')
+      emails = {row['email'] for row in cursor.fetchall()}
+  except Exception:
+    emails = set()
+  return emails or {email.lower() for email in DEFAULT_ALLOWED_USERS}
+
+
 def init_db():
   with db() as cursor:
     cursor.execute("""
@@ -188,6 +209,23 @@ def init_db():
           ingredient_name TEXT NOT NULL
       )
     """)
+    # V6 : comptes Google autorisés
+    cursor.execute("""
+      CREATE TABLE IF NOT EXISTS allowed_users (
+          id BIGSERIAL PRIMARY KEY,
+          email TEXT NOT NULL,
+          created_at TIMESTAMPTZ DEFAULT now()
+      )
+    """)
+    cursor.execute(
+        'CREATE UNIQUE INDEX IF NOT EXISTS allowed_users_email_uniq ON allowed_users (lower(email))'
+    )
+    for default_email in DEFAULT_ALLOWED_USERS:
+      cursor.execute(
+          'INSERT INTO allowed_users (email) SELECT %s WHERE NOT EXISTS '
+          '(SELECT 1 FROM allowed_users WHERE lower(email) = lower(%s))',
+          (default_email, default_email),
+      )
     # V3 : glossaire bilingue (le contenu de départ est dans migration_v3.sql)
     cursor.execute("""
       CREATE TABLE IF NOT EXISTS terms (
@@ -244,13 +282,7 @@ def auth_callback():
   user_info = token.get('userinfo')
   email = user_info.get('email')
 
-  utilisateurs_autorises = [
-      'yelfersi@gmail.com',
-      'e.0548041564@gmail.com',
-      'edenrelfersi@gmail.com',
-  ]
-
-  if email not in utilisateurs_autorises:
+  if (email or '').lower() not in get_allowed_emails():
     return (
         f"Accès refusé ({email}) : tu n'as pas l'autorisation d'accéder à ce"
         ' garde-manger.',
@@ -851,6 +883,51 @@ def reorder_categories():
             'UPDATE categories SET sort_order = %s WHERE id = %s',
             (position * 10, category_id),
         )
+  return jsonify({'status': 'success'})
+
+
+# --- API : COMPTES GOOGLE AUTORISÉS ---
+EMAIL_PATTERN = re.compile(r'[^@\s]+@[^@\s]+\.[^@\s]+')
+
+
+@app.route('/api/users', methods=['GET'])
+def get_users():
+  with db() as cursor:
+    cursor.execute('SELECT id, email FROM allowed_users ORDER BY lower(email)')
+    rows = cursor.fetchall()
+  return jsonify([dict(row) for row in rows])
+
+
+@app.route('/api/users', methods=['POST'])
+def create_user():
+  email = ((request.json or {}).get('email') or '').strip().lower()
+  if not EMAIL_PATTERN.fullmatch(email):
+    return jsonify({'status': 'error', 'message': 'Adresse e-mail invalide.'}), 400
+  with db() as cursor:
+    cursor.execute('SELECT 1 FROM allowed_users WHERE lower(email) = %s', (email,))
+    if cursor.fetchone():
+      return jsonify({'status': 'error', 'message': f'{email} est déjà autorisé.'}), 409
+    cursor.execute('INSERT INTO allowed_users (email) VALUES (%s) RETURNING id', (email,))
+    user_id = cursor.fetchone()['id']
+  return jsonify({'status': 'success', 'id': user_id})
+
+
+@app.route('/api/users/<int:user_id>', methods=['DELETE'])
+def delete_user(user_id):
+  my_email = ((session.get('user') or {}).get('email') or '').lower()
+  with db() as cursor:
+    cursor.execute('SELECT email FROM allowed_users WHERE id = %s', (user_id,))
+    row = cursor.fetchone()
+    if not row:
+      return jsonify({'status': 'error', 'message': 'Compte introuvable.'}), 404
+    if row['email'].lower() == my_email:
+      return jsonify({'status': 'error',
+                      'message': 'Tu ne peux pas retirer ton propre accès.'}), 400
+    cursor.execute('SELECT count(*) AS n FROM allowed_users')
+    if cursor.fetchone()['n'] <= 1:
+      return jsonify({'status': 'error',
+                      'message': 'Il doit rester au moins un compte autorisé.'}), 400
+    cursor.execute('DELETE FROM allowed_users WHERE id = %s', (user_id,))
   return jsonify({'status': 'success'})
 
 
