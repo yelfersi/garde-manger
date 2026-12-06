@@ -247,6 +247,9 @@ def init_db():
     cursor.execute(
         'CREATE UNIQUE INDEX IF NOT EXISTS allowed_users_email_uniq ON allowed_users (lower(email))'
     )
+    cursor.execute(
+        'ALTER TABLE allowed_users ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFAULT FALSE'
+    )
     for default_email in DEFAULT_ALLOWED_USERS:
       cursor.execute(
           'INSERT INTO allowed_users (email) SELECT %s WHERE NOT EXISTS '
@@ -1015,13 +1018,31 @@ def reorder_locations():
 
 
 # --- API : COMPTES GOOGLE AUTORISÉS ---
+# Règles : tant qu'aucun administrateur n'est défini, tout compte autorisé peut gérer la liste
+# (et peut réclamer le rôle). Dès qu'un administrateur existe, lui seul ajoute ou retire des
+# comptes, et l'administrateur ne peut être retiré par personne depuis l'application.
 EMAIL_PATTERN = re.compile(r'[^@\s]+@[^@\s]+\.[^@\s]+')
+
+
+def current_email():
+  return ((session.get('user') or {}).get('email') or '').lower()
+
+
+def admin_status(cursor):
+  """(un administrateur existe ?, le compte connecté est-il administrateur ?)"""
+  cursor.execute('SELECT lower(email) AS email FROM allowed_users WHERE is_admin')
+  admins = {row['email'] for row in cursor.fetchall()}
+  return bool(admins), current_email() in admins
+
+
+def forbidden(message):
+  return jsonify({'status': 'error', 'message': message}), 403
 
 
 @app.route('/api/users', methods=['GET'])
 def get_users():
   with db() as cursor:
-    cursor.execute('SELECT id, email FROM allowed_users ORDER BY lower(email)')
+    cursor.execute('SELECT id, email, is_admin FROM allowed_users ORDER BY is_admin DESC, lower(email)')
     rows = cursor.fetchall()
   return jsonify([dict(row) for row in rows])
 
@@ -1032,6 +1053,9 @@ def create_user():
   if not EMAIL_PATTERN.fullmatch(email):
     return jsonify({'status': 'error', 'message': 'Adresse e-mail invalide.'}), 400
   with db() as cursor:
+    has_admin, me_admin = admin_status(cursor)
+    if has_admin and not me_admin:
+      return forbidden("Seul l'administrateur peut ajouter des comptes.")
     cursor.execute('SELECT 1 FROM allowed_users WHERE lower(email) = %s', (email,))
     if cursor.fetchone():
       return jsonify({'status': 'error', 'message': f'{email} est déjà autorisé.'}), 409
@@ -1042,13 +1066,17 @@ def create_user():
 
 @app.route('/api/users/<int:user_id>', methods=['DELETE'])
 def delete_user(user_id):
-  my_email = ((session.get('user') or {}).get('email') or '').lower()
   with db() as cursor:
-    cursor.execute('SELECT email FROM allowed_users WHERE id = %s', (user_id,))
+    has_admin, me_admin = admin_status(cursor)
+    if has_admin and not me_admin:
+      return forbidden("Seul l'administrateur peut retirer des comptes.")
+    cursor.execute('SELECT email, is_admin FROM allowed_users WHERE id = %s', (user_id,))
     row = cursor.fetchone()
     if not row:
       return jsonify({'status': 'error', 'message': 'Compte introuvable.'}), 404
-    if row['email'].lower() == my_email:
+    if row['is_admin']:
+      return forbidden("L'administrateur ne peut pas être retiré.")
+    if row['email'].lower() == current_email():
       return jsonify({'status': 'error',
                       'message': 'Tu ne peux pas retirer ton propre accès.'}), 400
     cursor.execute('SELECT count(*) AS n FROM allowed_users')
@@ -1056,6 +1084,23 @@ def delete_user(user_id):
       return jsonify({'status': 'error',
                       'message': 'Il doit rester au moins un compte autorisé.'}), 400
     cursor.execute('DELETE FROM allowed_users WHERE id = %s', (user_id,))
+  return jsonify({'status': 'success'})
+
+
+@app.route('/api/users/claim-admin', methods=['POST'])
+def claim_admin():
+  """Devenir administrateur : possible uniquement tant qu'aucun administrateur n'existe."""
+  email = current_email()
+  if not email:
+    return jsonify({'status': 'error', 'message': 'Connexion requise.'}), 400
+  with db() as cursor:
+    has_admin, _ = admin_status(cursor)
+    if has_admin:
+      return jsonify({'status': 'error', 'message': 'Un administrateur existe déjà.'}), 409
+    cursor.execute('UPDATE allowed_users SET is_admin = TRUE WHERE lower(email) = %s', (email,))
+    if cursor.rowcount == 0:
+      # Compte autorisé via la liste de repli, pas encore présent dans la table
+      cursor.execute('INSERT INTO allowed_users (email, is_admin) VALUES (%s, TRUE)', (email,))
   return jsonify({'status': 'success'})
 
 
