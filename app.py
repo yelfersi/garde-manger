@@ -2,10 +2,13 @@ from contextlib import contextmanager
 from datetime import datetime
 import os
 import re
+import secrets
+import time
 import unicodedata
 
 from authlib.integrations.flask_client import OAuth
 from flask import Flask, jsonify, redirect, render_template, request, session, url_for
+from werkzeug.security import check_password_hash
 import psycopg2
 import psycopg2.extras
 
@@ -32,6 +35,15 @@ DATABASE_URL = os.environ['DATABASE_URL']
 
 ITEM_TYPES_SHOPPING = ('ingredient', 'household')
 ITEM_TYPES_STOCK = ('ingredient', 'household', 'recipe')
+# Accès de secours (indépendant de Google) : empreinte de la phrase secrète, à définir dans les
+# variables d'environnement de l'hébergeur (voir generer_hash_secours.py). Vide = accès désactivé.
+RECOVERY_PASSWORD_HASH = os.environ.get('RECOVERY_PASSWORD_HASH', '').strip()
+RECOVERY_SESSION_SECONDS = 2 * 60 * 60    # une session de secours dure 2 h
+RECOVERY_WINDOW_SECONDS = 15 * 60         # fenêtre de comptage des échecs
+RECOVERY_MAX_FAILURES_PER_IP = 5
+RECOVERY_MAX_FAILURES_GLOBAL = 20
+recovery_failures = []                    # [(horodatage, ip)] : en mémoire, propre à chaque processus
+
 # Emplacements créés au premier démarrage (ensuite gérés dans Paramètres > Emplacements)
 DEFAULT_LOCATIONS = (
     ('Frigo', 'מקרר', '🧊'),
@@ -158,18 +170,27 @@ def item_key(name, index):
   return ('t', term_id) if term_id else ('n', stem_text(name))
 
 
-def get_allowed_emails():
+_allowed_cache = {'at': 0.0, 'emails': set()}
+
+
+def get_allowed_emails(max_age=0):
   """Comptes Google autorisés : table allowed_users, avec repli sur la liste par défaut.
 
   Le repli évite de se retrouver enfermé dehors si la table n'existe pas encore ou est vide.
+  max_age > 0 : réutilise la dernière lecture si elle a moins de max_age secondes.
   """
+  now = time.time()
+  if max_age and _allowed_cache['emails'] and now - _allowed_cache['at'] < max_age:
+    return _allowed_cache['emails']
   try:
     with db() as cursor:
       cursor.execute('SELECT lower(email) AS email FROM allowed_users')
       emails = {row['email'] for row in cursor.fetchall()}
   except Exception:
     emails = set()
-  return emails or {email.lower() for email in DEFAULT_ALLOWED_USERS}
+  emails = emails or {email.lower() for email in DEFAULT_ALLOWED_USERS}
+  _allowed_cache.update(at=now, emails=emails)
+  return emails
 
 
 def init_db():
@@ -288,16 +309,85 @@ def init_db():
 
 
 # --- GESTION DE LA SÉCURITÉ ---
+def is_recovery_session():
+  """Session ouverte avec l'accès de secours, et encore valable (2 h)."""
+  user = session.get('user') or {}
+  return bool(user.get('recovery')) and time.time() - session.get('recovery_at', 0) < RECOVERY_SESSION_SECONDS
+
+
 @app.before_request
 def require_login():
-  allowed_routes = ['login', 'auth_google', 'auth_callback', 'static']
-  if request.endpoint not in allowed_routes and 'user' not in session:
+  if request.endpoint in ('login', 'auth_google', 'auth_callback', 'static', 'recovery'):
+    return None
+  user = session.get('user')
+  if user and user.get('recovery'):
+    if is_recovery_session():
+      return None
+    session.clear()   # session de secours expirée
+    user = None
+  elif user and (user.get('email') or '').lower() not in get_allowed_emails(max_age=30):
+    session.clear()   # compte retiré de la liste : sa session ouverte est coupée (sous 30 s)
+    user = None
+  if not user:
+    if request.path.startswith('/api/'):
+      return jsonify({'status': 'error', 'message': 'Session expirée : reconnecte-toi.'}), 401
     return redirect(url_for('login'))
+  return None
 
 
 @app.route('/login')
 def login():
-  return render_template('login.html')
+  return render_template('login.html', recovery_enabled=bool(RECOVERY_PASSWORD_HASH))
+
+
+# --- ACCÈS DE SECOURS ---
+def client_ip():
+  forwarded = request.headers.get('X-Forwarded-For', '').split(',')[0].strip()
+  return forwarded or request.remote_addr or ''
+
+
+def count_recent_failures(ip=None):
+  cutoff = time.time() - RECOVERY_WINDOW_SECONDS
+  recovery_failures[:] = [f for f in recovery_failures if f[0] > cutoff]
+  return sum(1 for _, failure_ip in recovery_failures if ip is None or failure_ip == ip)
+
+
+@app.route('/recovery', methods=['GET', 'POST'])
+def recovery():
+  if not RECOVERY_PASSWORD_HASH:
+    return 'Page introuvable.', 404
+  ip = client_ip()
+
+  if request.method == 'GET':
+    session['recovery_csrf'] = secrets.token_urlsafe(16)
+    return render_template('recovery.html', csrf=session['recovery_csrf'], error=None)
+
+  expected_csrf = session.pop('recovery_csrf', None)
+  if not expected_csrf or not secrets.compare_digest(expected_csrf, request.form.get('csrf', '')):
+    session['recovery_csrf'] = secrets.token_urlsafe(16)
+    return render_template('recovery.html', csrf=session['recovery_csrf'],
+                           error='Formulaire expiré : réessaie.'), 400
+
+  if (count_recent_failures(ip) >= RECOVERY_MAX_FAILURES_PER_IP
+      or count_recent_failures() >= RECOVERY_MAX_FAILURES_GLOBAL):
+    app.logger.warning('Accès de secours : trop de tentatives (ip=%s)', ip)
+    session['recovery_csrf'] = secrets.token_urlsafe(16)
+    return render_template('recovery.html', csrf=session['recovery_csrf'],
+                           error='Trop de tentatives. Réessaie dans quelques minutes.'), 429
+
+  if check_password_hash(RECOVERY_PASSWORD_HASH, request.form.get('password', '')):
+    recovery_failures[:] = [f for f in recovery_failures if f[1] != ip]
+    session.clear()
+    session['user'] = {'email': 'acces-de-secours', 'name': 'Accès de secours', 'recovery': True}
+    session['recovery_at'] = int(time.time())
+    app.logger.warning('Accès de secours : connexion réussie (ip=%s)', ip)
+    return redirect(url_for('index'))
+
+  recovery_failures.append((time.time(), ip))
+  app.logger.warning('Accès de secours : échec (ip=%s)', ip)
+  session['recovery_csrf'] = secrets.token_urlsafe(16)
+  return render_template('recovery.html', csrf=session['recovery_csrf'],
+                         error='Phrase secrète incorrecte.'), 401
 
 
 @app.route('/auth/google')
@@ -332,7 +422,7 @@ def logout():
 # --- ROUTES PRINCIPALES ---
 @app.route('/')
 def index():
-  return render_template('index.html', user=session.get('user'))
+  return render_template('index.html', user=session.get('user'), recovery=is_recovery_session())
 
 
 # --- API : LISTE DE COURSES ---
@@ -1032,7 +1122,7 @@ def admin_status(cursor):
   """(un administrateur existe ?, le compte connecté est-il administrateur ?)"""
   cursor.execute('SELECT lower(email) AS email FROM allowed_users WHERE is_admin')
   admins = {row['email'] for row in cursor.fetchall()}
-  return bool(admins), current_email() in admins
+  return bool(admins), is_recovery_session() or current_email() in admins
 
 
 def forbidden(message):
@@ -1061,6 +1151,7 @@ def create_user():
       return jsonify({'status': 'error', 'message': f'{email} est déjà autorisé.'}), 409
     cursor.execute('INSERT INTO allowed_users (email) VALUES (%s) RETURNING id', (email,))
     user_id = cursor.fetchone()['id']
+  _allowed_cache['at'] = 0.0
   return jsonify({'status': 'success', 'id': user_id})
 
 
@@ -1074,7 +1165,7 @@ def delete_user(user_id):
     row = cursor.fetchone()
     if not row:
       return jsonify({'status': 'error', 'message': 'Compte introuvable.'}), 404
-    if row['is_admin']:
+    if row['is_admin'] and not is_recovery_session():
       return forbidden("L'administrateur ne peut pas être retiré.")
     if row['email'].lower() == current_email():
       return jsonify({'status': 'error',
@@ -1084,12 +1175,30 @@ def delete_user(user_id):
       return jsonify({'status': 'error',
                       'message': 'Il doit rester au moins un compte autorisé.'}), 400
     cursor.execute('DELETE FROM allowed_users WHERE id = %s', (user_id,))
+  _allowed_cache['at'] = 0.0
+  return jsonify({'status': 'success'})
+
+
+@app.route('/api/users/<int:user_id>/admin', methods=['POST'])
+def set_admin(user_id):
+  """Désigne l'administrateur (et un seul). Réservé à l'accès de secours."""
+  if not is_recovery_session():
+    return forbidden("Réservé à l'accès de secours.")
+  with db() as cursor:
+    cursor.execute('SELECT 1 FROM allowed_users WHERE id = %s', (user_id,))
+    if not cursor.fetchone():
+      return jsonify({'status': 'error', 'message': 'Compte introuvable.'}), 404
+    cursor.execute('UPDATE allowed_users SET is_admin = FALSE WHERE is_admin')
+    cursor.execute('UPDATE allowed_users SET is_admin = TRUE WHERE id = %s', (user_id,))
   return jsonify({'status': 'success'})
 
 
 @app.route('/api/users/claim-admin', methods=['POST'])
 def claim_admin():
   """Devenir administrateur : possible uniquement tant qu'aucun administrateur n'existe."""
+  if is_recovery_session():
+    return jsonify({'status': 'error',
+                    'message': 'Depuis l\'accès de secours, utilise « Définir admin » sur un compte.'}), 400
   email = current_email()
   if not email:
     return jsonify({'status': 'error', 'message': 'Connexion requise.'}), 400
