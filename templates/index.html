@@ -97,6 +97,13 @@
     </div>
     {% endif %}
 
+    {% if recovery %}
+    <div class="alert alert-warning small py-2" role="status">
+        <strong>Mode secours</strong> : tu es connecté sans compte Google (session limitée à 2 heures). Va dans Paramètres &gt; Utilisateurs pour ajouter ou retirer des comptes et désigner l'administrateur.
+        <a href="/logout" class="alert-link ms-1">Quitter</a>
+    </div>
+    {% endif %}
+
     <div class="d-flex justify-content-end align-items-center gap-2 mb-3">
         <label for="display-mode" class="small text-muted mb-0">Noms affichés :</label>
         <select id="display-mode" class="form-select form-select-sm w-auto">
@@ -1822,6 +1829,7 @@
 
     // ---------- UTILISATEURS AUTORISÉS (Paramètres) ----------
     const CURRENT_EMAIL = {{ (user.get('email') if user else '') | tojson }};
+    const RECOVERY_MODE = {{ 'true' if recovery else 'false' }};   // connecté via l'accès de secours
     let usersCache = [];
 
     async function loadUsers() {
@@ -1835,9 +1843,11 @@
         const me = usersCache.find(u => (u.email || '').toLowerCase() === (CURRENT_EMAIL || '').toLowerCase());
         const hasAdmin = usersCache.some(u => u.is_admin);
         const iAmAdmin = !!(me && me.is_admin);
-        const canManage = !hasAdmin || iAmAdmin;   // sans administrateur, tout compte autorisé peut gérer la liste
+        const canManage = RECOVERY_MODE || !hasAdmin || iAmAdmin;   // sans administrateur, tout compte autorisé peut gérer la liste
 
-        $('user-admin-note').innerHTML = !hasAdmin
+        $('user-admin-note').innerHTML = RECOVERY_MODE
+            ? '<div class="alert alert-warning py-2 small">Mode secours : tu peux ajouter ou retirer n\'importe quel compte et désigner l\'administrateur.</div>'
+            : !hasAdmin
             ? `<div class="alert alert-warning py-2 small">Aucun administrateur n'est défini : tous les comptes autorisés peuvent gérer cette liste.
                 <button type="button" class="btn btn-sm btn-success ms-1" onclick="claimAdmin()">Devenir administrateur</button></div>`
             : (iAmAdmin ? '' : '<div class="small text-muted mb-2">Seul l\'administrateur peut ajouter ou retirer des comptes.</div>');
@@ -1847,15 +1857,26 @@
             ? '<div class="list-group-item text-center text-muted py-2">Aucun compte enregistré.</div>'
             : usersCache.map(u => {
                 const isMe = u === me;
-                const removable = canManage && !u.is_admin && !isMe && usersCache.length > 1;
+                const removable = canManage && (RECOVERY_MODE || !u.is_admin) && !isMe && usersCache.length > 1;
                 return `
                 <div class="list-group-item d-flex justify-content-between align-items-center gap-2">
                     <div><bdi dir="ltr">${esc(u.email)}</bdi>
                         ${u.is_admin ? '<span class="badge text-bg-dark ms-1">Admin</span>' : ''}
                         ${isMe ? '<span class="badge text-bg-warning ms-1">Toi</span>' : ''}</div>
-                    ${removable ? `<button class="btn btn-sm btn-outline-danger" onclick="deleteUser(${u.id})">Retirer</button>` : ''}
+                    <div class="d-flex gap-1 flex-shrink-0">
+                        ${RECOVERY_MODE && !u.is_admin ? `<button class="btn btn-sm btn-outline-secondary" onclick="makeAdmin(${u.id})">Définir admin</button>` : ''}
+                        ${removable ? `<button class="btn btn-sm btn-outline-danger" onclick="deleteUser(${u.id})">Retirer</button>` : ''}
+                    </div>
                 </div>`;
             }).join('');
+    }
+
+    async function makeAdmin(id) {
+        const user = usersCache.find(u => u.id === id);
+        if (!user || !confirm(`Désigner ${user.email} comme administrateur ?\nL'administrateur actuel perdra ce rôle.`)) return;
+        await api(`/api/users/${id}/admin`, 'POST');
+        showToast('Administrateur désigné ✔');
+        loadUsers();
     }
 
     async function claimAdmin() {
@@ -1867,7 +1888,7 @@
 
     async function deleteUser(id) {
         const user = usersCache.find(u => u.id === id);
-        if (!user || !confirm(`Retirer l'accès de ${user.email} ?\nCette personne ne pourra plus se connecter (une session déjà ouverte reste valable jusqu'à sa déconnexion).`)) return;
+        if (!user || !confirm(`Retirer l'accès de ${user.email} ?\nCette personne ne pourra plus se connecter, et ses sessions ouvertes seront coupées en moins d'une minute.`)) return;
         await api(`/api/users/${id}`, 'DELETE');
         loadUsers();
     }

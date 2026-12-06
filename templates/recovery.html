@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex">
+    <title>Accès de secours - Mon Garde-Manger</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        body { background:#F6F4EC; color:#1B2A22; font-family:'Rubik','Segoe UI',Arial,sans-serif; }
+        .login-card { max-width:400px; width:100%; border:0; border-radius:20px; overflow:hidden; box-shadow:0 1px 3px rgba(27,42,34,.12); }
+        .login-head { background:#FFC933; padding:28px 24px; }
+        .btn-dark { --bs-btn-bg:#1B2A22; --bs-btn-border-color:#1B2A22; --bs-btn-hover-bg:#2D4237; --bs-btn-hover-border-color:#2D4237; border-radius:999px; font-weight:500; }
+        .form-control { border-radius:12px; border-color:#D9D4C0; }
+        .form-control:focus { border-color:#1B2A22; box-shadow:0 0 0 .2rem rgba(255,201,51,.55); }
+        .text-muted { color:#5E6358 !important; }
+    </style>
+</head>
+<body class="d-flex align-items-center justify-content-center vh-100 px-3">
+    <div class="card login-card">
+        <div class="login-head text-center">
+            <h1 class="h3 fw-bold mb-0">Accès de secours</h1>
+        </div>
+        <form method="post" action="/recovery" class="p-4" autocomplete="off">
+            <p class="text-muted small mb-3">Réservé à l'administrateur, si l'accès par Google est impossible. La connexion est enregistrée et limitée à 2 heures.</p>
+            {% if error %}<div class="alert alert-danger py-2 small" role="alert">{{ error }}</div>{% endif %}
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <label for="password" class="form-label small text-muted">Phrase secrète</label>
+            <input type="password" id="password" name="password" class="form-control mb-3" autocomplete="current-password" required autofocus>
+            <button type="submit" class="btn btn-dark w-100 py-2">Entrer</button>
+            <div class="text-center mt-3"><a href="/login" class="small text-muted">Retour à la connexion Google</a></div>
+        </form>
+    </div>
+</body>
+</html>
