@@ -86,6 +86,11 @@
         .search-badge { border:0; border-radius:999px; font-size:.78rem; font-weight:500; padding:.15rem .7rem; margin:.15rem .3rem .15rem 0; text-align:left; }
         .search-badge.stock { background:#DDEBF7; color:#1D4268; }
         .search-badge.shop { background:#FBEFC4; color:#5C4500; }
+        .search-record { display:flex; align-items:center; flex-wrap:wrap; gap:.1rem .6rem; }
+        .search-edit { border:0; background:none; padding:0; font-size:.8rem; color:#1B2A22; text-decoration:underline; }
+        .row-flash { background:#FBEFC4 !important; transition:background .6s; }
+        .dup-badge { cursor:pointer; line-height:1; font-family:inherit; }
+        .dup-badge:hover { filter:brightness(.93); }
         .search-badge.done { background:#EFEAD8; color:#5E6358; }
         /* Pastille de rayon sur les articles : rayon connu / sans rayon / hors glossaire */
         .aisle-tag { border:1px solid transparent; border-radius:999px; font-size:.75rem; font-weight:500; line-height:1.4; padding:.1rem .6rem; background:#EFEAD8; color:#1B2A22; cursor:pointer; }
@@ -952,6 +957,7 @@
     function appendShoppingRow(list, item, indented) {
         const li = document.createElement('li');
         li.className = 'list-group-item d-flex justify-content-between align-items-center' + (indented ? ' ps-4' : '');
+        li.id = 'shop-row-' + item.id;
         li.innerHTML = shoppingRowHTML(item, indented);
         list.appendChild(li);
     }
@@ -1325,7 +1331,7 @@
             ? `<small class="text-success d-block">📖 Recette : <bdi>${esc(item.recipe_name)}</bdi></small>`
             : '<small class="text-muted d-block">Aucune recette associée</small>');
         return `
-            <div class="stock-row">
+            <div class="stock-row" id="stock-row-${item.id}">
                 <div>
                     <strong>${displayName(item.name)}</strong>
                     ${item.quantity ? `<span class="badge bg-light text-dark fw-normal ms-1"><bdi>${esc(item.quantity)}</bdi></span>` : ''}
@@ -1823,14 +1829,27 @@
     const stockMatches = name => { const key = itemKey(name); return inventoryCache.filter(i => itemKey(i.name) === key); };
     const pendingShoppingMatches = name => { const key = itemKey(name); return shoppingCache.filter(i => !i.bought && itemKey(i.name) === key); };
 
-    // Pastille « doublon » : à acheter alors qu'il est déjà en stock, et inversement
+    // Pastille « doublon » : à acheter alors qu'il est déjà en stock, et inversement.
+    // Un clic ouvre la recherche remplie avec le nom du produit : on voit les deux enregistrements.
     function duplicateBadge(kind, item) {
+        const badge = text => ` <button type="button" class="badge text-bg-warning fw-normal border-0 dup-badge" onclick="event.stopPropagation(); searchFor('${kind}', ${item.id})" aria-label="Voir le doublon dans la recherche" title="Voir le doublon">${text}</button>`;
         if (kind === 'shopping') {
             if (item.bought) return '';
             const n = stockMatches(item.name).length;
-            return n ? ` <span class="badge text-bg-warning fw-normal">Déjà en stock${n > 1 ? ' ×' + n : ''}</span>` : '';
+            return n ? badge(`Déjà en stock${n > 1 ? ' ×' + n : ''}`) : '';
         }
-        return pendingShoppingMatches(item.name).length ? ' <span class="badge text-bg-warning fw-normal">Dans les courses</span>' : '';
+        return pendingShoppingMatches(item.name).length ? badge('Dans les courses') : '';
+    }
+
+    function searchFor(kind, id) {
+        const item = (kind === 'shopping' ? shoppingCache : inventoryCache).find(i => i.id === id);
+        if (!item) return;
+        const input = $('global-search-input');
+        input.value = item.name;
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        runSearch();
+        // Sur téléphone, on ne donne pas le focus : le clavier masquerait les résultats
+        if (window.matchMedia('(pointer: fine)').matches) input.focus({ preventScroll: true });
     }
 
     let searchResults = [];
@@ -1866,31 +1885,35 @@
 
     function searchResultHTML(product, index) {
         const pending = product.shopping.filter(i => !i.bought);
-        const done = product.shopping.filter(i => i.bought);
-        const list = (items, describe) => items.slice(0, 3).map(describe).join(', ') + (items.length > 3 ? ` +${items.length - 3}` : '');
-        const withQty = i => i.quantity ? ` (${esc(i.quantity)})` : '';
+        const MAX = 5;   // enregistrements affichés par produit
 
-        const badges = [];
-        if (product.stock.length) {
-            badges.push(`<button type="button" class="search-badge stock" onclick="goToTab('tab-stock')">En stock · ${list(product.stock, i => esc(locationShortLabel(i.location)) + withQty(i))}</button>`);
-        }
-        if (pending.length) {
-            badges.push(`<button type="button" class="search-badge shop" onclick="goToTab('tab-courses')">Dans les courses${pending.some(i => i.quantity) ? ' · ' + list(pending, i => esc(i.quantity || '1')) : ''}</button>`);
-        }
-        if (done.length) {
-            badges.push(`<button type="button" class="search-badge done" onclick="goToTab('tab-courses')">Déjà acheté (barré dans les courses)</button>`);
-        }
-        if (!badges.length) badges.push('<span class="small text-muted">Ni en stock ni dans les courses</span>');
-        if (product.stock.length && pending.length) {
-            badges.unshift('<span class="badge text-bg-warning me-1">Doublon : en stock et dans les courses</span>');
-        }
+        // Une ligne par enregistrement : le badge mène à la ligne, « Modifier » ouvre sa fiche
+        const record = (kind, css, label, id) => `<div class="search-record">
+            <button type="button" class="search-badge ${css}" onclick="goToRecord('${kind}', ${id})">${label}</button>
+            <button type="button" class="search-edit" onclick="editFromSearch('${kind}', ${id})">Modifier</button></div>`;
 
-        const glossary = product.term
-            ? `<button type="button" class="btn btn-sm btn-outline-secondary flex-shrink-0" onclick="openGlossaryFor(${index})">Glossaire</button>`
-            : `<button type="button" class="btn btn-sm btn-outline-secondary flex-shrink-0" onclick="openGlossaryFor(${index})">Ajouter au glossaire</button>`;
+        const rows = [];
+        product.stock.slice(0, MAX).forEach(i => {
+            const expiry = expiryInfo(i.expiry_date);
+            rows.push(record('inventory', 'stock',
+                `En stock · ${esc(locationShortLabel(i.location))}${i.quantity ? ' · ' + esc(i.quantity) : ''}${expiry ? ' · péremption ' + esc(expiry.text) : ''}`, i.id));
+        });
+        product.shopping.slice(0, MAX).forEach(i => {
+            rows.push(i.bought
+                ? record('shopping', 'done', `Acheté (barré dans les courses)${i.quantity ? ' · ' + esc(i.quantity) : ''}`, i.id)
+                : record('shopping', 'shop', `Dans les courses${i.quantity ? ' · ' + esc(i.quantity) : ''}`, i.id));
+        });
+        const hidden = Math.max(0, product.stock.length - MAX) + Math.max(0, product.shopping.length - MAX);
+        if (hidden) rows.push(`<div class="small text-muted">+ ${hidden} autre(s) enregistrement(s)</div>`);
+        if (!rows.length) rows.push('<span class="small text-muted">Ni en stock ni dans les courses</span>');
+
+        const duplicate = product.stock.length && pending.length
+            ? '<div class="mt-1"><span class="badge text-bg-warning">Doublon : en stock et dans les courses</span></div>' : '';
+        const glossary = `<button type="button" class="btn btn-sm btn-outline-secondary flex-shrink-0" onclick="openGlossaryFor(${index})">${product.term ? 'Glossaire' : 'Ajouter au glossaire'}</button>`;
         return `<div class="search-result">
             <div class="d-flex justify-content-between align-items-start gap-2"><strong>${displayName(product.name)}</strong>${glossary}</div>
-            <div class="mt-1">${badges.join('')}</div>
+            ${duplicate}
+            <div class="mt-1">${rows.join('')}</div>
         </div>`;
     }
 
@@ -1910,10 +1933,44 @@
 
     function closeSearch() { $('global-search-results').hidden = true; }
 
-    function goToTab(tabId) {
+    // Affiche l'onglet, puis exécute l'action une fois l'onglet visible
+    function showMainTab(tabId, then) {
+        const tab = $(tabId);
+        if (tab.classList.contains('active')) { then(); return; }
+        tab.addEventListener('shown.bs.tab', then, { once: true });
+        bootstrap.Tab.getOrCreateInstance(tab).show();
+    }
+
+    // Fait défiler jusqu'à la ligne et la surligne un instant
+    function revealRecord(rowId) {
+        const row = $(rowId);
+        if (!row) return;
+        row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        row.classList.add('row-flash');
+        setTimeout(() => row.classList.remove('row-flash'), 2500);
+    }
+
+    function goToRecord(kind, id) {
         closeSearch();
-        bootstrap.Tab.getOrCreateInstance($(tabId)).show();
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        if (kind === 'shopping') {
+            showMainTab('tab-courses', () => revealRecord('shop-row-' + id));
+            return;
+        }
+        const item = inventoryCache.find(i => i.id === id);
+        if (!item) return;
+        // Le stock peut être filtré ou replié : on lève ce qui masquerait l'article
+        const patch = {};
+        if (stockView.loc !== 'all' && stockView.loc !== item.location) patch.loc = 'all';
+        if (stockView.aisle !== 'all' && stockView.aisle !== stockAisleOf(item)) patch.aisle = 'all';
+        collapsedStock.delete(stockView.groupBy + ':' + (stockView.groupBy === 'aisle' ? stockAisleOf(item) : item.location));
+        collapsedStock.delete(stockView.groupBy + ':_other');
+        setStockView(patch);
+        showMainTab('tab-stock', () => revealRecord('stock-row-' + id));
+    }
+
+    function editFromSearch(kind, id) {
+        closeSearch();
+        if (kind === 'shopping') editShopping(id); else editInventory(id);
     }
 
     // Lien direct vers le glossaire : ouvre le volet sur ce mot, ou la fenêtre d'ajout si le mot est inconnu
