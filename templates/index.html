@@ -76,6 +76,17 @@
         .stock-chip { border:1px solid #D9D4C0; background:#fff; color:#1B2A22; border-radius:999px; padding:.25rem .8rem; font-size:.85rem; font-weight:500; }
         .stock-chip.active { background:#1B2A22; border-color:#1B2A22; color:#fff; }
         .stock-chip .n { opacity:.7; margin-left:.3rem; }
+        /* Recherche générale */
+        .search-box { position:relative; }
+        .search-box svg { position:absolute; left:15px; top:50%; transform:translateY(-50%); width:18px; height:18px; color:#5E6358; pointer-events:none; }
+        .search-box input { padding-left:44px; border-radius:999px; height:46px; }
+        .search-results { position:absolute; left:0; right:0; top:calc(100% + 6px); background:#fff; border-radius:16px; box-shadow:0 8px 24px rgba(27,42,34,.2); max-height:60vh; overflow-y:auto; z-index:1030; }
+        .search-result { padding:12px 16px; border-top:1px solid #ECE8DA; }
+        .search-result:first-child { border-top:0; }
+        .search-badge { border:0; border-radius:999px; font-size:.78rem; font-weight:500; padding:.15rem .7rem; margin:.15rem .3rem .15rem 0; text-align:left; }
+        .search-badge.stock { background:#DDEBF7; color:#1D4268; }
+        .search-badge.shop { background:#FBEFC4; color:#5C4500; }
+        .search-badge.done { background:#EFEAD8; color:#5E6358; }
         /* Pastille de rayon sur les articles : rayon connu / sans rayon / hors glossaire */
         .aisle-tag { border:1px solid transparent; border-radius:999px; font-size:.75rem; font-weight:500; line-height:1.4; padding:.1rem .6rem; background:#EFEAD8; color:#1B2A22; cursor:pointer; }
         .aisle-tag.none { background:#FFC933; }
@@ -111,6 +122,16 @@
             <option value="fr">Français</option>
             <option value="he">עברית</option>
         </select>
+    </div>
+
+    <!-- Recherche générale : stock, courses, glossaire -->
+    <div class="position-relative mb-3" id="global-search">
+        <label for="global-search-input" class="visually-hidden">Rechercher un article</label>
+        <div class="search-box">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            <input type="search" id="global-search-input" dir="auto" class="form-control" placeholder="Rechercher un article : stock, courses, glossaire…" autocomplete="off" aria-controls="global-search-results">
+        </div>
+        <div id="global-search-results" class="search-results" hidden aria-live="polite"></div>
     </div>
 
     <!-- Navigation -->
@@ -797,6 +818,7 @@
         renderRecipes();
         renderGlossary();
         fillLocationSelects();
+        if (!$('global-search-results').hidden) runSearch();
     }
 
     $('display-mode').value = displayMode;
@@ -917,7 +939,7 @@
                        onchange="onShoppingToggle(${item.id}, this)" aria-label="Acheté">
                 <label class="form-check-label ${bought ? 'bought-item' : ''}">
                     ${typeIcon(item.item_type)} <strong>${displayName(item.name)}</strong> ${item.quantity ? '(<bdi>' + esc(item.quantity) + '</bdi>)' : ''}
-                    <span class="d-block mt-1">${aisleTag('shopping', item.id, item.name)}</span>
+                    <span class="d-block mt-1">${aisleTag('shopping', item.id, item.name)}${duplicateBadge('shopping', item)}</span>
                 </label>
             </div>
             <div class="d-flex align-items-center gap-2">
@@ -1309,7 +1331,7 @@
                     ${item.quantity ? `<span class="badge bg-light text-dark fw-normal ms-1"><bdi>${esc(item.quantity)}</bdi></span>` : ''}
                     ${expiry ? `<small class="text-muted d-block">Péremption : ${esc(expiry.text)}${expiry.badge}</small>` : ''}
                     ${recipeInfo}
-                    ${!isDish ? `<span class="d-block mt-1">${aisleTag('inventory', item.id, item.name)}</span>` : ''}
+                    ${!isDish ? `<span class="d-block mt-1">${aisleTag('inventory', item.id, item.name)}${duplicateBadge('inventory', item)}</span>` : ''}
                 </div>
                 <div class="d-flex gap-1 flex-shrink-0">
                     <button class="btn btn-sm btn-outline-primary" onclick="editInventory(${item.id})">Modifier</button>
@@ -1795,6 +1817,130 @@
         await refreshAfterLocationChange();
         showToast('Emplacement ajouté ✔');
     });
+
+    // ---------- RECHERCHE GÉNÉRALE ET DOUBLONS ----------
+    // Un « produit » = un mot du glossaire (ou, à défaut, le nom sans pluriel) : « lait » et « חלב » sont le même produit
+    const stockMatches = name => { const key = itemKey(name); return inventoryCache.filter(i => itemKey(i.name) === key); };
+    const pendingShoppingMatches = name => { const key = itemKey(name); return shoppingCache.filter(i => !i.bought && itemKey(i.name) === key); };
+
+    // Pastille « doublon » : à acheter alors qu'il est déjà en stock, et inversement
+    function duplicateBadge(kind, item) {
+        if (kind === 'shopping') {
+            if (item.bought) return '';
+            const n = stockMatches(item.name).length;
+            return n ? ` <span class="badge text-bg-warning fw-normal">Déjà en stock${n > 1 ? ' ×' + n : ''}</span>` : '';
+        }
+        return pendingShoppingMatches(item.name).length ? ' <span class="badge text-bg-warning fw-normal">Dans les courses</span>' : '';
+    }
+
+    let searchResults = [];
+
+    function findProducts(rawQuery) {
+        const q = norm(rawQuery);
+        if (q.length < 2) return null;
+        const qStem = stem(rawQuery);
+        const matches = text => !!text && (norm(text).includes(q) || stem(text).includes(qStem));
+        const itemMatches = name => {
+            if (matches(name)) return true;
+            const term = findTerm(name);
+            return !!term && (matches(term.fr) || matches(term.he));
+        };
+        const products = new Map();
+        const ensure = (key, name, term) => {
+            if (!products.has(key)) products.set(key, { key, name, term, shopping: [], stock: [] });
+            return products.get(key);
+        };
+        shoppingCache.forEach(i => { if (itemMatches(i.name)) ensure(itemKey(i.name), i.name, findTerm(i.name)).shopping.push(i); });
+        inventoryCache.forEach(i => { if (itemMatches(i.name)) ensure(itemKey(i.name), i.name, findTerm(i.name)).stock.push(i); });
+        termsCache.forEach(t => { if (matches(t.fr) || matches(t.he)) ensure('t' + t.id, t.fr || t.he, t); });
+
+        // Doublons d'abord, puis ce qui est présent quelque part, puis les mots du glossaire seuls
+        const rank = p => (p.stock.length && p.shopping.some(i => !i.bought)) ? 0 : (p.stock.length || p.shopping.length) ? 1 : 2;
+        return [...products.values()].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+    }
+
+    function locationShortLabel(key) {
+        const loc = locationsCache.find(l => locationKey(l) === key);
+        return loc ? (loc.icon ? loc.icon + ' ' : '') + locationParts(loc)[0] : key;
+    }
+
+    function searchResultHTML(product, index) {
+        const pending = product.shopping.filter(i => !i.bought);
+        const done = product.shopping.filter(i => i.bought);
+        const list = (items, describe) => items.slice(0, 3).map(describe).join(', ') + (items.length > 3 ? ` +${items.length - 3}` : '');
+        const withQty = i => i.quantity ? ` (${esc(i.quantity)})` : '';
+
+        const badges = [];
+        if (product.stock.length) {
+            badges.push(`<button type="button" class="search-badge stock" onclick="goToTab('tab-stock')">En stock · ${list(product.stock, i => esc(locationShortLabel(i.location)) + withQty(i))}</button>`);
+        }
+        if (pending.length) {
+            badges.push(`<button type="button" class="search-badge shop" onclick="goToTab('tab-courses')">Dans les courses${pending.some(i => i.quantity) ? ' · ' + list(pending, i => esc(i.quantity || '1')) : ''}</button>`);
+        }
+        if (done.length) {
+            badges.push(`<button type="button" class="search-badge done" onclick="goToTab('tab-courses')">Déjà acheté (barré dans les courses)</button>`);
+        }
+        if (!badges.length) badges.push('<span class="small text-muted">Ni en stock ni dans les courses</span>');
+        if (product.stock.length && pending.length) {
+            badges.unshift('<span class="badge text-bg-warning me-1">Doublon : en stock et dans les courses</span>');
+        }
+
+        const glossary = product.term
+            ? `<button type="button" class="btn btn-sm btn-outline-secondary flex-shrink-0" onclick="openGlossaryFor(${index})">Glossaire</button>`
+            : `<button type="button" class="btn btn-sm btn-outline-secondary flex-shrink-0" onclick="openGlossaryFor(${index})">Ajouter au glossaire</button>`;
+        return `<div class="search-result">
+            <div class="d-flex justify-content-between align-items-start gap-2"><strong>${displayName(product.name)}</strong>${glossary}</div>
+            <div class="mt-1">${badges.join('')}</div>
+        </div>`;
+    }
+
+    function runSearch() {
+        const box = $('global-search-results');
+        const query = $('global-search-input').value;
+        const found = findProducts(query);
+        if (found === null) { closeSearch(); return; }
+        searchResults = found.slice(0, 15);
+        box.innerHTML = found.length === 0
+            ? `<div class="search-result text-center"><div class="text-muted small mb-2">Rien ne correspond à « ${esc(query.trim())} » (ni en stock, ni dans les courses, ni dans le glossaire).</div>
+               <button type="button" class="btn btn-sm btn-outline-secondary" onclick="addSearchToGlossary()">Ajouter au glossaire</button></div>`
+            : searchResults.map(searchResultHTML).join('') +
+              (found.length > 15 ? `<div class="search-result small text-muted text-center">${found.length - 15} autre(s) résultat(s) : précise ta recherche.</div>` : '');
+        box.hidden = false;
+    }
+
+    function closeSearch() { $('global-search-results').hidden = true; }
+
+    function goToTab(tabId) {
+        closeSearch();
+        bootstrap.Tab.getOrCreateInstance($(tabId)).show();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    // Lien direct vers le glossaire : ouvre le volet sur ce mot, ou la fenêtre d'ajout si le mot est inconnu
+    function openGlossaryFor(index) {
+        const product = searchResults[index];
+        if (!product) return;
+        closeSearch();
+        if (product.term) {
+            openSettings();
+            bootstrap.Tab.getOrCreateInstance($('subtab-glossary')).show();
+            $('glossary-search').value = product.term.fr || product.term.he;
+            renderGlossary();
+        } else {
+            openTermModal(null, undefined, product.name);
+        }
+    }
+
+    function addSearchToGlossary() {
+        const query = $('global-search-input').value.trim();
+        closeSearch();
+        openTermModal(null, undefined, query);
+    }
+
+    $('global-search-input').addEventListener('input', runSearch);
+    $('global-search-input').addEventListener('focus', () => { if (norm($('global-search-input').value).length >= 2) runSearch(); });
+    $('global-search-input').addEventListener('keydown', e => { if (e.key === 'Escape') closeSearch(); });
+    document.addEventListener('click', e => { if (!$('global-search').contains(e.target)) closeSearch(); });
 
     // ---------- VOLET PARAMÈTRES ----------
     let settingsOpener = null;
