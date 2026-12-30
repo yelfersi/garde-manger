@@ -64,7 +64,6 @@
         .ingredient-chip { background-color:#FBEFC4; color:#1B2A22; font-weight:500; }
         .glossary-scroll { max-height:55vh; overflow-y:auto; }
         /* Stock : sections repliables par emplacement / rayon, filtres */
-        @media (min-width:768px) { #inv-form-collapse.collapse:not(.show) { display:block; } }
         .stock-group { background:#fff; border-radius:20px; box-shadow:0 1px 3px rgba(27,42,34,.08); margin-bottom:16px; overflow:hidden; }
         .stock-group > summary { list-style:none; cursor:pointer; padding:14px 16px; display:flex; justify-content:space-between; align-items:center; font-weight:700; }
         .stock-group > summary::-webkit-details-marker { display:none; }
@@ -97,6 +96,45 @@
         .aisle-tag.none { background:#FFC933; }
         .aisle-tag.unknown { background:transparent; border:1px dashed #8B8F82; color:#5E6358; }
         .aisle-tag:hover { filter:brightness(.95); }
+        /* Stock en étagères : un meuble par emplacement */
+        .shelves { display:flex; flex-direction:column; gap:20px; }
+        .shelf-col { display:contents; }
+        .unit { position:relative; perspective:900px; border-radius:22px; padding:0 8px 8px; background:var(--frame); color:var(--ink); box-shadow:0 6px 14px rgba(27,42,34,.16); }
+        .unit-head { width:100%; min-height:48px; padding:0 10px; border:0; background:none; color:inherit; display:flex; justify-content:space-between; align-items:center; gap:12px; text-align:left; font-size:1.12rem; font-weight:700; }
+        .unit-head small { font-size:.82rem; font-weight:500; white-space:nowrap; }
+        .unit-in { position:relative; border-radius:12px; background:var(--inside); box-shadow:inset 0 8px 14px -6px rgba(27,42,34,.28); }
+        .unit-closed, .unit-door { background:var(--door); border-radius:12px; box-shadow:inset 0 0 0 2px rgba(27,42,34,.1); }
+        .unit-closed { position:relative; display:block; width:100%; height:72px; border:0; }
+        .unit-door { position:absolute; inset:0; z-index:3; transform-origin:left center; transform:rotateY(-108deg); opacity:0; pointer-events:none; animation:door-swing 1.1s cubic-bezier(.5,0,.3,1); }
+        .unit-closed::after, .unit-door::after { content:''; position:absolute; right:18px; top:50%; height:44px; margin-top:-22px; width:8px; border-radius:4px; background:var(--handle); }
+        .unit-frost { position:absolute; left:0; top:0; width:100%; height:22px; border-radius:12px 12px 0 0; }
+        .unit-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(80px,1fr)); grid-auto-flow:dense; align-items:start; row-gap:14px; padding:16px 4px 12px; overflow:hidden; border-radius:12px; }
+        .tile { position:relative; border:0; background:none; padding:0 2px; display:flex; flex-direction:column; align-items:center; gap:6px; color:#1B2A22; border-radius:12px; }
+        .tile::before { content:''; position:absolute; left:-2000px; right:-2000px; top:74px; height:16px; background:linear-gradient(var(--plank) 0 11px, var(--edge) 11px); }
+        .tile > * { position:relative; z-index:1; }
+        .tile-food { width:72px; height:72px; display:flex; align-items:center; justify-content:center; transition:transform .15s; }
+        .tile:hover .tile-food { transform:translateY(-3px); }
+        .tile.on .tile-food { transform:translateY(-4px) scale(1.08); }
+        .tile.pop .tile-food { animation:tile-pop .45s cubic-bezier(.3,1.6,.5,1); }
+        .tile-food svg { position:absolute; inset:0; width:72px; height:72px; }
+        .tile-food > span:first-of-type { position:relative; font-size:38px; line-height:1; }
+        .tile-days { position:absolute; right:-6px; top:-4px; padding:3px 6px; border-radius:12px; font-size:.75rem; line-height:16px; font-weight:700; white-space:nowrap; }
+        .tile-tag { max-width:100%; padding:3px 7px 4px; border-radius:5px; background:#fff; box-shadow:0 1px 3px rgba(27,42,34,.25); text-align:center; font-size:.8rem; line-height:1.25; overflow-wrap:anywhere; }
+        .tile-tag b { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; font-weight:500; }
+        .tile-tag small { display:block; font-size:.75rem; color:#5E6358; }
+        .tile:focus-visible, .unit-head:focus-visible, .unit-closed:focus-visible { outline:3px solid #1B2A22; outline-offset:-3px; background-color:rgba(255,255,255,.35); }
+        .tile-panel { grid-column:1 / -1; position:relative; z-index:2; margin:0 6px 4px; padding:14px; border-radius:14px; background:#fff; color:#1B2A22; box-shadow:0 4px 12px rgba(27,42,34,.22); }
+        .tab-bump { animation:tile-pop .45s cubic-bezier(.3,1.6,.5,1); }
+        @keyframes door-swing { from { transform:rotateY(0); opacity:1; } 75% { opacity:1; } to { transform:rotateY(-108deg); opacity:0; } }
+        @keyframes tile-pop { 40% { transform:translateY(-14px) rotate(-6deg) scale(1.12); } }
+        @media (min-width:992px) {
+            /* PC : deux colonnes de meubles, plus larges que le reste de la page */
+            .shelves { --w:min(1180px, 100vw - 64px); width:var(--w); margin-left:calc((100% - var(--w)) / 2); display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:24px; align-items:start; }
+            .shelf-col { display:flex; flex-direction:column; gap:24px; }
+            .shelves > .unit { grid-column:1 / -1; }
+            .unit-grid { grid-template-columns:repeat(auto-fill,minmax(100px,1fr)); }
+        }
+        @media (prefers-reduced-motion: reduce) { .unit-door, .tile.pop .tile-food, .tab-bump { animation:none; } .tile-food { transition:none; } }
         /* Bouton « remonter en haut » : visible seulement quand on est descendu dans la page */
         .to-top { position:fixed; right:16px; bottom:calc(16px + env(safe-area-inset-bottom)); width:48px; height:48px; border:0; border-radius:50%; background:#1B2A22; color:#fff; display:flex; align-items:center; justify-content:center; box-shadow:0 4px 12px rgba(27,42,34,.35); z-index:1020; opacity:0; visibility:hidden; transition:opacity .2s, visibility .2s; }
         .to-top.show { opacity:1; visibility:visible; }
@@ -201,7 +239,7 @@
 
         <!-- ONGLET 2 : STOCKS -->
         <div class="tab-pane fade" id="stock">
-            <button id="btn-inv-add" class="btn btn-success w-100 mb-3 d-md-none" type="button" data-bs-toggle="collapse" data-bs-target="#inv-form-collapse" aria-expanded="false" aria-controls="inv-form-collapse">+ Ajouter un article au stock</button>
+            <button id="btn-inv-add" class="btn btn-success w-100 mb-3" type="button" data-bs-toggle="collapse" data-bs-target="#inv-form-collapse" aria-expanded="false" aria-controls="inv-form-collapse">+ Ajouter un article au stock</button>
             <div class="collapse" id="inv-form-collapse">
             <div class="card p-3">
                 <form id="form-inventory" class="row g-2">
@@ -1198,7 +1236,7 @@
         });
         modal('buyModal').hide();
         showToast('Ajouté au stock ✔');
-        loadShopping();
+        loadShopping().then(celebrateIfDone);
         loadInventory();
     }
 
@@ -1326,7 +1364,7 @@
 
     // Présentation du stock : emplacement puis rayon, ou rayon puis emplacement
     const stockLocations = () => locationsCache.map(l => ({ key: locationKey(l), label: locationLabel(l) }));
-    let stockView = { groupBy: 'location', loc: 'all', aisle: 'all' };
+    let stockView = { layout: 'shelves', groupBy: 'location', loc: 'all', aisle: 'all' };
     try { Object.assign(stockView, JSON.parse(localStorage.getItem('stockView') || '{}')); } catch (e) {}
     if (stockView.groupBy !== 'aisle') stockView.groupBy = 'location';   // anciennes valeurs (« type »)
     const collapsedStock = new Set();
@@ -1532,7 +1570,7 @@
         if (stockView.aisle !== 'all' && !aisleDefs.some(d => d.key === stockView.aisle)) stockView.aisle = 'all';
 
         const chip = (kind, value, label, n) =>
-            `<button type="button" class="stock-chip ${stockView[kind] === value ? 'active' : ''}" data-v="${esc(value)}" aria-pressed="${stockView[kind] === value}" onclick="setStockView({${kind}: this.dataset.v})">${label}<span class="n">${n}</span></button>`;
+            `<button type="button" class="stock-chip ${stockView[kind] === value ? 'active' : ''}" data-v="${esc(value)}" aria-pressed="${stockView[kind] === value}" onclick="setStockView({${kind}: this.dataset.v})"><bdi>${label}</bdi><span class="n">${n}</span></button>`;
         const groupChip = (value, label) =>
             `<button type="button" class="stock-chip ${stockView.groupBy === value ? 'active' : ''}" aria-pressed="${stockView.groupBy === value}" onclick="setStockView({groupBy: '${value}'})">${label}</button>`;
 
@@ -1551,11 +1589,15 @@
             option('all', 'Rayon : tous', stockView.aisle) +
             aisleList.map(x => option(x.d.key, `${esc(x.d.label)} (${x.n})`, stockView.aisle)).join('') + '</select>';
 
+        const asShelves = stockView.layout !== 'list';
+        const layoutChip = (value, label) =>
+            `<button type="button" class="stock-chip ${stockView.layout === value ? 'active' : ''}" aria-pressed="${stockView.layout === value}" onclick="setStockView({layout: '${value}'})">${label}</button>`;
         $('stock-controls').innerHTML = `
             <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-                <span class="small text-muted">Regrouper par</span>${groupChip('location', 'Emplacement')}${groupChip('aisle', 'Rayon')}
+                ${layoutChip('shelves', 'Étagères')}${layoutChip('list', 'Liste')}
+                ${asShelves ? '' : `<span class="small text-muted ms-2">Regrouper par</span>${groupChip('location', 'Emplacement')}${groupChip('aisle', 'Rayon')}`}
             </div>
-            <div class="d-none d-md-block">
+            <div class="${asShelves ? 'd-none' : 'd-none d-md-block'}">
                 <div class="d-flex flex-wrap gap-2 mb-2">
                     ${chip('loc', 'all', 'Tous les emplacements', all.length)}
                     ${locDefs.map(l => chip('loc', l.key, l.label, count(i => i.location === l.key))).join('')}
@@ -1564,7 +1606,7 @@
                     ${chip('aisle', 'all', 'Tous les rayons', all.length)}${aisleChips}
                 </div>
             </div>
-            <div class="d-md-none row g-2 mb-3">
+            <div class="${asShelves ? '' : 'd-md-none '}row g-2 mb-3">
                 <div class="col-6">${locSelect}</div>
                 <div class="col-6">${aisleSelect}</div>
             </div>`;
@@ -1586,6 +1628,8 @@
             return;
         }
 
+        if (asShelves) { renderShelves(container, filtered); return; }
+
         const byLocation = stockView.groupBy !== 'aisle';
         const locationOf = i => i.location;
         const topGroups = groupStock(filtered, byLocation ? locDefs : aisleDefs, byLocation ? locationOf : stockAisleOf);
@@ -1599,6 +1643,201 @@
                 <summary><span>${esc(group.label)}<span class="stock-count">${group.items.length}</span></span></summary>${body}
             </details>`;
         }).join('');
+    }
+
+    // ---------- STOCK EN ÉTAGÈRES ----------
+    // Dessin d'un article d'après son nom ; à défaut l'icône de son rayon, puis celle de son type
+    const FOOD_EMOJIS = [
+        ['🥛', 'lait, crème, crème fraîche, boisson végétale, חלב, שמנת, לבן'], ['🥣', 'yaourt, yogourt, céréale, muesli, avoine, flocon, יוגורט, מעדן, דגני בוקר, קורנפלקס, שיבולת שועל'],
+        ['🧀', 'fromage, emmental, gouda, cheddar, comté, parmesan, feta, mozzarella, ricotta, cottage, camembert, brie, גבינה, קוטג, פטה, בולגרית, לאבנה, מוצרלה, פרמזן'],
+        ['🧈', 'beurre, margarine, חמאה, מרגרינה'], ['🥚', 'oeuf, ביצה, ביצים'],
+        ['🍗', 'poulet, dinde, volaille, עוף, פרגית, פרגיות, הודו, כרעיים, שניצל'], ['🥩', 'viande, boeuf, veau, agneau, steak, entrecôte, rôti, בשר, בקר, עגל, כבש, טלה, סטייק, אנטריקוט'],
+        ['🌭', 'saucisse, merguez, chipolata, נקניקיה, נקניקיות, מרגז'], ['🥓', 'jambon, charcuterie, pastrami, salami, saucisson, נקניק, פסטרמה'],
+        ['🐟', 'poisson, saumon, cabillaud, dorade, truite, thon, sardine, דג, דגים, סלמון, דניס, אמנון, טונה, סרדינים'], ['🦐', 'crevette, שרימפס'],
+        ['🍓', 'fraise, framboise, fruits rouges, תות, תותים, פטל'], ['🍒', 'cerise, דובדבן, דובדבנים'], ['🫐', 'myrtille, אוכמניות'], ['🍑', 'pêche, abricot, nectarine, אפרסק, משמש, נקטרינה'],
+        ['🍐', 'poire, אגס'], ['🍈', 'melon, מלון'], ['🍉', 'pastèque, אבטיח'], ['🥭', 'mangue, מנגו'], ['🥝', 'kiwi, קיווי'], ['🍇', 'raisin, ענבים'], ['🍍', 'ananas, אננס'],
+        ['🍌', 'banane, בננה, בננות'], ['🥑', 'avocat, אבוקדו'], ['🍎', 'pomme, fruit, תפוח, תפוחי עץ, פרי, פירות'], ['🍊', 'orange, clémentine, mandarine, pamplemousse, תפוז, תפוזים, קלמנטינה, אשכולית'],
+        ['🍋', 'citron, לימון, לימונים'], ['🥥', 'noix de coco, lait de coco, crème de coco, קוקוס, חלב קוקוס, קרם קוקוס'],
+        ['🍅', 'tomate, sauce tomate, concentré de tomate, coulis, passata, עגבנייה, עגבניות, שרי, רסק, רוטב עגבניות'], ['🥒', 'concombre, courgette, cornichon, מלפפון, מלפפונים, קישוא'], ['🍆', 'aubergine, חציל'],
+        ['🫑', 'poivron, פלפל'], ['🌶️', 'piment, harissa, צ׳ילי, פלפל חריף, חריסה'], ['🥦', 'brocoli, chou-fleur, légume, ברוקולי, כרובית, ירק, ירקות'], ['🥬', 'salade, laitue, roquette, épinard, chou, céleri, poireau, חסה, רוקט, תרד, כרוב, סלרי, כרישה'],
+        ['🌿', 'herbe, persil, coriandre, menthe, aneth, basilic, thym, פטרוזיליה, כוסברה, נענע, שמיר, בזיליקום'], ['🥕', 'carotte, גזר'], ['🎃', 'potiron, courge, דלעת, דלורית'], ['🍄', 'champignon, פטריות'], ['🌽', 'maïs, pop corn, תירס, פופקורן'],
+        ['🫛', 'petit pois, haricot vert, אפונה, שעועית ירוקה'], ['🥔', 'pomme de terre, patate, purée, תפוח אדמה, תפוחי אדמה'], ['🍠', 'patate douce, betterave, radis, navet, בטטה, סלק, צנונית'], ['🧅', 'oignon, échalote, בצל'], ['🧄', 'ail, שום'], ['🫚', 'gingembre, גינגר'],
+        ['🍞', 'pain, brioche, לחם, לחמניה, לחמניות'], ['🥖', 'baguette, בגט'], ['🫓', 'pita, פיתה, פיתות'], ['🥐', 'croissant, viennoiserie, קרואסון'], ['🍰', 'gâteau, עוגה'], ['🍕', 'pizza, פיצה'], ['🥧', 'quiche, tarte, פשטידה'], ['🍲', 'soupe, ragoût, מרק'],
+        ['🍨', 'glace, sorbet, crème glacée, גלידה'], ['🧃', 'jus, sirop, מיץ, סירופ'], ['💧', 'eau, מים'], ['🥤', 'soda, coca, קולה, סודה'], ['🍷', 'vin, יין'], ['🍺', 'bière, בירה'],
+        ['🍝', 'pâte, spaghetti, macaroni, lasagne, פסטה, ספגטי, לזניה'], ['🍜', 'nouille, אטריות'], ['🍚', 'riz, couscous, boulgour, quinoa, semoule, אורז, קוסקוס, בורגול, קינואה, סולת, פתיתים'], ['🫘', 'lentille, haricot, pois chiche, pois cassé, עדשים, שעועית, חומוס'], ['🧆', 'falafel, houmous, hummus, פלאפל'],
+        ['🌾', 'farine, chapelure, levure, קמח, פירורי לחם, שמרים'], ['🧂', 'sel, épice, poivre, cumin, paprika, curcuma, מלח, תבלין, תבלינים, כמון, פפריקה, כורכום'], ['🍬', 'sucre, bonbon, סוכר, סוכריות'], ['🍯', 'miel, דבש'], ['🫙', 'confiture, pesto, tahina, ketchup, mayonnaise, moutarde, sauce, vinaigrette, ריבה, טחינה, קטשופ, מיונז, חרדל, רוטב'],
+        ['🫒', 'olive, huile, vinaigre, זיתים, שמן, חומץ'], ['🥜', 'noix, amande, noisette, cacahuète, pistache, beurre de cacahuète, אגוז, אגוזים, שקדים, בוטנים, פיסטוק, חמאת בוטנים'], ['🍪', 'biscuit, cookie, gaufrette, cracker, עוגיות, ביסקוויט, קרקר'], ['🥨', 'chips, bissli, bamba, חטיף, חטיפים, במבה, ביסלי'],
+        ['🍫', 'chocolat, cacao, שוקולד, קקאו'], ['☕', 'café, קפה'], ['🍵', 'thé, tisane, infusion, תה'], ['🥫', 'conserve, שימורים'], ['🧊', 'tofu, glaçon, טופו, קרח'],
+        ['🧻', 'papier toilette, essuie tout, sopalin, mouchoir, papier, נייר טואלט, נייר, מגבונים, lingette'], ['🧼', 'savon, liquide vaisselle, סבון, סבון כלים'], ['🧺', 'lessive, adoucissant, כביסה, אבקת כביסה, מרכך'], ['🧽', 'éponge, ספוג'], ['🪥', 'dentifrice, brosse à dents, משחת שיניים, מברשת שיניים'],
+        ['🧴', 'shampoing, shampooing, gel douche, crème solaire, javel, nettoyant, שמפו, מרכך שיער, אקונומיקה'], ['🗑️', 'sac poubelle, sacs poubelle, שקיות אשפה, שקיות זבל'], ['🧷', 'couche, חיתולים'], ['🕯️', 'bougie, נרות'], ['🔋', 'pile, סוללות']
+    ];
+    const emojiRules = FOOD_EMOJIS.flatMap(([emoji, words]) => words.split(',').map(w => ({ words: stem(w).split(' '), emoji })));
+
+    function itemEmoji(item) {
+        const term = findTerm(item.name);
+        for (const name of [item.name, term && term.fr, term && term.he]) {
+            const rule = name && matchShelfRule(name, emojiRules);
+            if (rule) return rule.emoji;
+        }
+        if (item.item_type === 'recipe') return '🍲';
+        const cat = term && categoriesCache.find(c => c.id === term.category_id);
+        return (cat && cat.icon) || (item.item_type === 'household' ? '🧴' : '🍽️');
+    }
+
+    // Couleurs du meuble : [cadre, texte, intérieur, planche, bord de planche, porte, poignée]
+    const UNIT_LOOKS = {
+        soon: ['#B3261E', '#fff', '#FCE4DC', '#D98A78', '#C06F5D'],
+        fridge: ['#C3D7E0', '#1B2A22', '#EAF4F8', '#9FC3D3', '#7FA9BC', '#D9E7ED', '#6F8994'],
+        freezer: ['#2F5F8A', '#fff', '#A9CDE8', '#E8F4FC', '#86B0D0', '#4478A5', '#DCECF8'],
+        wood: ['#9A5F29', '#fff', '#6E4119', '#C98A48', '#4E2C0E', '#BC7C3D', '#F2D9A8'],
+        basket: ['#E3BE7A', '#1B2A22', 'repeating-linear-gradient(90deg, #F4DFB4 0 14px, #EDD3A0 14px 28px)', '#B98A42', '#96692A'],
+        laundry: ['#8FC7BC', '#1B2A22', '#E6F5F1', '#6FAEA2', '#54907F', '#B4DDD5', '#3F7568'],
+        plain: ['#D9D4C0', '#1B2A22', '#FBF9F1', '#BDB69C', '#9C957B', '#E7E3D3', '#7C7762']
+    };
+    function unitLook(location) {
+        const kind = storageKind(location);
+        if (kind !== 'pantry') return kind;
+        const loc = locationsCache.find(l => locationKey(l) === location);
+        const text = norm(loc ? [loc.name_fr, loc.name_he].filter(Boolean).join(' ') : location);
+        if (/panier|corbeille|סל/.test(text)) return 'basket';
+        if (/buanderie|lessive|salle de bain|כביסה|אמבטיה/.test(text)) return 'laundry';
+        if (/placard|etagere|armoire|garde-manger|cave|ארון|מזווה|מדף|מרתף/.test(text)) return 'wood';
+        return 'plain';
+    }
+
+    let shelfSelected = null;             // « clé du meuble|id » de l'article ouvert
+    let shelfPop = null;                  // article à faire sauter au prochain affichage
+    let swingAll = true;                  // toutes les portes s'ouvrent à la première visite de l'onglet
+    const swingDoors = new Set();
+
+    const daysLeft = dateStr => {
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        return Math.round((new Date(dateStr + 'T00:00:00') - today) / 86400000);
+    };
+
+    function pickTile(key) {
+        shelfSelected = shelfSelected === key ? null : key;
+        shelfPop = shelfSelected;
+        renderInventory();
+        const tile = [...document.querySelectorAll('.tile')].find(t => t.dataset.k === key);
+        if (tile) tile.focus({ preventScroll: true });
+    }
+
+    function toggleUnit(key) {
+        const stateKey = 'shelf:' + key;
+        if (collapsedStock.has(stateKey)) {
+            collapsedStock.delete(stateKey);
+            swingDoors.add(key);
+            setTimeout(() => { swingDoors.delete(key); }, 1100);
+        } else collapsedStock.add(stateKey);
+        renderInventory();
+        const head = [...document.querySelectorAll('.unit-head')].find(h => h.dataset.k === key);
+        if (head) head.focus({ preventScroll: true });
+    }
+
+    function tileHTML(item, unitKey, isHome) {
+        const key = unitKey + '|' + item.id;
+        const selected = shelfSelected === key;
+        const expiry = effectiveExpiry(item);
+        const days = expiry ? daysLeft(expiry.date) : null;
+        const dated = days !== null && !isNaN(days);
+        const color = !dated ? '' : days <= 2 ? '#B3261E' : days <= 5 ? '#F08A00' : '#2E8B57';
+        const ringLength = 2 * Math.PI * 31;
+        const ring = dated ? `<circle cx="36" cy="36" r="31" fill="none" stroke="${color}" stroke-opacity=".28" stroke-width="5"/>
+            <circle cx="36" cy="36" r="31" fill="none" stroke="${color}" stroke-width="5" stroke-linecap="round" stroke-dasharray="${Math.max(.06, Math.min(1, days / 14)) * ringLength} ${ringLength}" transform="rotate(-90 36 36)"/>` : '';
+        const daysText = !dated || days > 5 ? '' : days < 0 ? '!' : days === 0 ? 'Auj.' : (expiry.estimated ? '~' : '') + days + ' j';
+        const badge = daysText ? `<span class="tile-days" style="background:${color}; color:${days <= 2 ? '#fff' : '#1B2A22'}">${daysText}</span>` : '';
+
+        // Nom dans la ou les langues choisies
+        const term = findTerm(item.name);
+        const typedHebrew = HEBREW_RE.test(item.name);
+        const fr = typedHebrew ? (term && term.fr) : item.name;
+        const he = typedHebrew ? item.name : (term && term.he);
+        const main = displayMode === 'he' ? (he || fr) : (fr || he);
+        const second = displayMode === 'both' && fr && he ? he : '';
+        const info = itemExpiryInfo(item);
+        const spoken = [main, item.quantity, info && (info.estimated ? 'à consommer vers le ' : 'péremption ') + info.text].filter(Boolean).join(', ');
+
+        const tile = `<button type="button" class="tile ${selected ? 'on' : ''} ${shelfPop === key ? 'pop' : ''}" ${isHome ? `id="stock-row-${item.id}"` : ''} data-k="${esc(key)}" aria-expanded="${selected}" aria-label="${esc(spoken)}" onclick="pickTile(this.dataset.k)">
+            <span class="tile-food"><svg viewBox="0 0 72 72" aria-hidden="true"><circle cx="36" cy="36" r="31" fill="#fff" fill-opacity=".92"/>${ring}</svg><span>${esc(itemEmoji(item))}</span>${badge}</span>
+            <span class="tile-tag"><b dir="auto">${esc(main)}</b>${second ? `<small dir="auto">${esc(second)}</small>` : ''}${item.quantity ? `<small dir="auto">${esc(item.quantity)}</small>` : ''}</span>
+        </button>`;
+        if (!selected) return tile;
+
+        const isDish = item.item_type === 'recipe';
+        return tile + `<div class="tile-panel">
+            <strong class="fs-6">${displayName(item.name)}</strong>${item.quantity ? ` <span class="badge bg-light text-dark fw-normal"><bdi>${esc(item.quantity)}</bdi></span>` : ''}
+            <div class="small mt-1">${esc(locationShortLabel(item.location))}</div>
+            <div class="small">${info ? `${info.estimated ? 'Estimation : vers le' : 'Péremption :'} ${esc(info.text)}${info.badge}` : (item.item_type === 'household' ? '' : '<span class="text-muted">Pas de date de péremption</span>')}</div>
+            ${isDish ? `<div class="small">${item.recipe_name ? '📖 Recette : <bdi>' + esc(item.recipe_name) + '</bdi>' : '<span class="text-muted">Aucune recette associée</span>'}</div>`
+                     : `<div class="mt-2">${aisleTag('inventory', item.id, item.name)}${duplicateBadge('inventory', item)}</div>`}
+            <div class="d-flex gap-2 mt-3">
+                <button type="button" class="btn btn-outline-primary flex-fill" onclick="editInventory(${item.id})">Modifier</button>
+                <button type="button" class="btn btn-warning flex-fill" onclick="finishInventory(${item.id})">Fini</button>
+            </div>
+        </div>`;
+    }
+
+    function unitHTML(unit, order) {
+        const [frame, ink, inside, plank, edge, door, handle] = UNIT_LOOKS[unit.look];
+        const closed = collapsedStock.has('shelf:' + unit.key);
+        const n = unit.items.length;
+        const swinging = door && (swingAll || swingDoors.has(unit.key));
+        const frost = unit.look === 'freezer' ? '<svg class="unit-frost" viewBox="0 0 340 26" preserveAspectRatio="none" aria-hidden="true"><path d="M0 0H340V10C328 10 326 22 316 22S304 9 292 9 280 17 270 17 258 8 244 8 232 25 220 25 208 10 196 10 182 16 172 16 160 7 146 7 134 21 122 21 110 9 98 9 84 18 74 18 62 8 48 8 36 24 24 24 12 12 0 12Z" fill="#fff"/></svg>' : '';
+        return `<section class="unit" style="order:${order}; --frame:${frame}; --ink:${ink}; --inside:${inside}; --plank:${plank}; --edge:${edge}; --door:${door || inside}; --handle:${handle || 'transparent'}">
+            <button type="button" class="unit-head" data-k="${esc(unit.key)}" aria-expanded="${!closed}" onclick="toggleUnit(this.dataset.k)"><span>${unit.label}</span><small>${closed ? `Ouvrir (${n})` : n + (n > 1 ? ' articles' : ' article')}</small></button>
+            ${closed ? `<button type="button" class="unit-closed" tabindex="-1" aria-hidden="true" data-k="${esc(unit.key)}" onclick="toggleUnit(this.dataset.k)"></button>`
+                     : `<div class="unit-in">${frost}<div class="unit-grid">${unit.items.map(i => tileHTML(i, unit.key, unit.look !== 'soon')).join('')}</div>${swinging ? '<div class="unit-door" aria-hidden="true"></div>' : ''}</div>`}
+        </section>`;
+    }
+
+    function renderShelves(container, items) {
+        // Dans un meuble : par rayon, puis péremption la plus proche (ordre déjà reçu)
+        const aisleOrder = new Map(stockAisleDefs().map((d, i) => [d.key, i]));
+        const byAisle = [...items].sort((a, b) => aisleOrder.get(stockAisleOf(a)) - aisleOrder.get(stockAisleOf(b)));
+        const keys = [...new Set([...locationsCache.map(locationKey), ...items.map(i => i.location)])];
+        const units = keys.map(key => {
+            const loc = locationsCache.find(l => locationKey(l) === key);
+            return {
+                key, look: unitLook(key), items: byAisle.filter(i => i.location === key),
+                label: loc ? esc(loc.icon ? loc.icon + ' ' : '') + locationParts(loc).map(p => `<bdi>${esc(p)}</bdi>`).join(' · ') : `<bdi>${esc(key || 'Autres')}</bdi>`
+            };
+        }).filter(u => u.items.length);
+
+        const soon = items.filter(i => { const e = effectiveExpiry(i); return e && daysLeft(e.date) <= 3; });
+        const top = soon.length ? unitHTML({ key: '_soon', look: 'soon', items: soon, label: 'À manger vite' }, 0) : '';
+
+        // PC : chaque meuble va dans la colonne la moins remplie ; sur téléphone, l'ordre des emplacements est gardé
+        const columns = [{ html: '', rows: 0 }, { html: '', rows: 0 }];
+        units.forEach((unit, i) => {
+            const column = columns[0].rows <= columns[1].rows ? columns[0] : columns[1];
+            column.html += unitHTML(unit, i + 1);
+            column.rows += Math.ceil(unit.items.length / 5) + .6;
+        });
+        container.innerHTML = `<div class="shelves">${top}${columns.map(col => `<div class="shelf-col">${col.html}</div>`).join('')}</div>`;
+        shelfPop = null;
+    }
+
+    // Les portes ne s'ouvrent toutes ensemble qu'une fois, quand l'onglet est vu pour la première fois
+    $('tab-stock').addEventListener('shown.bs.tab', () => setTimeout(() => { swingAll = false; }, 1100));
+
+    // Dernier article coché : confettis
+    function celebrateIfDone() {
+        const tab = $('tab-stock');
+        tab.classList.add('tab-bump');
+        setTimeout(() => tab.classList.remove('tab-bump'), 500);
+        if (!shoppingCache.length || shoppingCache.some(i => !i.bought)) return;
+        showToast('Toutes les courses sont faites 🎉');
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        const colors = ['#FFC933', '#2E8B57', '#B3261E', '#4478A5', '#F08A00'];
+        for (let i = 0; i < 90; i++) {
+            const piece = document.createElement('i');
+            piece.style.cssText = `position:fixed; z-index:2100; pointer-events:none; top:-20px; left:${Math.random() * 100}vw; width:9px; height:14px; border-radius:2px; background:${colors[i % colors.length]};`;
+            document.body.appendChild(piece);
+            piece.animate([{ transform: 'none' }, { transform: `translate(${Math.random() * 160 - 80}px, 105vh) rotate(${Math.random() * 1000 - 500}deg)` }],
+                { duration: 1800 + Math.random() * 1400, delay: Math.random() * 400, easing: 'cubic-bezier(.3,.2,.7,1)', fill: 'forwards' }).onfinish = () => piece.remove();
+        }
     }
 
     // Le choix de recette n'apparaît que pour un plat préparé
@@ -2167,6 +2406,8 @@
         if (stockView.aisle !== 'all' && stockView.aisle !== stockAisleOf(item)) patch.aisle = 'all';
         collapsedStock.delete(stockView.groupBy + ':' + (stockView.groupBy === 'aisle' ? stockAisleOf(item) : item.location));
         collapsedStock.delete(stockView.groupBy + ':_other');
+        collapsedStock.delete('shelf:' + item.location);
+        shelfSelected = item.location + '|' + id;
         setStockView(patch);
         showMainTab('tab-stock', () => revealRecord('stock-row-' + id));
     }
