@@ -96,6 +96,12 @@
         .aisle-tag.none { background:#FFC933; }
         .aisle-tag.unknown { background:transparent; border:1px dashed #8B8F82; color:#5E6358; }
         .aisle-tag:hover { filter:brightness(.95); }
+        /* Choix du dessin d'un article (glossaire) */
+        .icon-preview { width:56px; height:56px; flex-shrink:0; border-radius:50%; background:#FBEFC4; display:flex; align-items:center; justify-content:center; font-size:32px; line-height:1; }
+        .icon-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(44px,1fr)); gap:4px; max-height:180px; overflow-y:auto; padding:6px; border:1px solid #D9D4C0; border-radius:12px; }
+        .icon-grid button { height:44px; padding:0; border:2px solid transparent; border-radius:10px; background:none; font-size:26px; line-height:1; }
+        .icon-grid button:hover { background:#FBEFC4; }
+        .icon-grid button[aria-pressed="true"] { background:#FBEFC4; border-color:#1B2A22; }
         /* Stock en étagères : un meuble par emplacement */
         .shelves { display:flex; flex-direction:column; gap:20px; }
         .shelf-col { display:contents; }
@@ -607,6 +613,15 @@
                 <div class="mt-3 mb-2">
                     <label class="form-label text-muted small">Rayon (pour le tri des courses)</label>
                     <select id="term-edit-category" class="form-select"></select>
+                </div>
+                <div class="mt-3" id="term-icon-field">
+                    <label class="form-label text-muted small" for="term-edit-icon">Dessin sur les étagères</label>
+                    <div class="d-flex align-items-center gap-2 mb-2">
+                        <span class="icon-preview" id="term-icon-preview" aria-hidden="true"></span>
+                        <input type="text" id="term-edit-icon" class="form-control" maxlength="16" placeholder="Automatique" autocomplete="off">
+                        <button type="button" class="btn btn-outline-secondary flex-shrink-0" id="term-icon-auto" onclick="chooseTermIcon('')">Automatique</button>
+                    </div>
+                    <div class="icon-grid" id="term-icon-grid" role="group" aria-label="Choisir un dessin"></div>
                 </div>
             </div>
             <div class="modal-footer">
@@ -1673,8 +1688,13 @@
     ];
     const emojiRules = FOOD_EMOJIS.flatMap(([emoji, words]) => words.split(',').map(w => ({ words: stem(w).split(' '), emoji })));
 
+    // Le dessin choisi dans le glossaire passe avant le choix automatique
     function itemEmoji(item) {
         const term = findTerm(item.name);
+        return (term && term.icon) || autoEmoji(item, term);
+    }
+
+    function autoEmoji(item, term) {
         for (const name of [item.name, term && term.fr, term && term.he]) {
             const rule = name && matchShelfRule(name, emojiRules);
             if (rule) return rule.emoji;
@@ -1771,7 +1791,8 @@
             <div class="small mt-1">${esc(locationShortLabel(item.location))}</div>
             <div class="small">${info ? `${info.estimated ? 'Estimation : vers le' : 'Péremption :'} ${esc(info.text)}${info.badge}` : (item.item_type === 'household' ? '' : '<span class="text-muted">Pas de date de péremption</span>')}</div>
             ${isDish ? `<div class="small">${item.recipe_name ? '📖 Recette : <bdi>' + esc(item.recipe_name) + '</bdi>' : '<span class="text-muted">Aucune recette associée</span>'}</div>`
-                     : `<div class="mt-2">${aisleTag('inventory', item.id, item.name)}${duplicateBadge('inventory', item)}</div>`}
+                     : `<div class="mt-2">${aisleTag('inventory', item.id, item.name)}${duplicateBadge('inventory', item)}
+                        ${iconsSupported() ? `<button type="button" class="search-edit ms-1" onclick="openTermForItem('inventory', ${item.id})">Changer le dessin</button>` : ''}</div>`}
             <div class="d-flex gap-2 mt-3">
                 <button type="button" class="btn btn-outline-primary flex-fill" onclick="editInventory(${item.id})">Modifier</button>
                 <button type="button" class="btn btn-warning flex-fill" onclick="finishInventory(${item.id})">Fini</button>
@@ -2072,7 +2093,7 @@
                 return `
                 <div class="list-group-item d-flex justify-content-between align-items-center gap-2">
                     <div>
-                        <strong>${t.fr ? `<bdi>${esc(t.fr)}</bdi>` : '<span class="text-muted">—</span>'}</strong>
+                        ${t.icon ? esc(t.icon) + ' ' : ''}<strong>${t.fr ? `<bdi>${esc(t.fr)}</bdi>` : '<span class="text-muted">—</span>'}</strong>
                         <span class="text-muted">·</span>
                         <span>${t.he ? `<bdi>${esc(t.he)}</bdi>` : '<span class="text-muted">—</span>'}</span>
                         ${incomplete ? '<span class="badge text-bg-warning ms-1">traduction manquante</span>' : ''}
@@ -2115,12 +2136,41 @@
             const name = prefillName !== undefined ? prefillName : todoNames[todoIndex];
             $(HEBREW_RE.test(name) ? 'term-edit-he' : 'term-edit-fr').value = name;
         }
+        $('term-edit-icon').value = (term && term.icon) || '';
+        $('term-icon-field').style.display = iconsSupported() ? '' : 'none';
+        updateTermIcon();
         modal('termModal').show();
     }
+
+    // Champ masqué si le serveur ne connaît pas encore les dessins (migration_v9.sql pas lancée)
+    const iconsSupported = () => termsCache.length === 0 || termsCache.some(t => 'icon' in t);
+
+    $('term-icon-grid').innerHTML = [...new Set(FOOD_EMOJIS.map(([emoji]) => emoji).concat('🍲', '🍽️'))]
+        .map(e => `<button type="button" data-e="${e}" aria-label="Dessin ${e}" onclick="chooseTermIcon(this.dataset.e)">${e}</button>`).join('');
+
+    function chooseTermIcon(emoji) {
+        $('term-edit-icon').value = emoji;
+        updateTermIcon();
+    }
+
+    // Aperçu : le dessin choisi, sinon celui que l'appli prendrait toute seule
+    function updateTermIcon() {
+        const chosen = $('term-edit-icon').value.trim();
+        const fr = $('term-edit-fr').value.trim(), he = $('term-edit-he').value.trim();
+        $('term-icon-preview').innerText = chosen ||
+            autoEmoji({ name: fr || he, item_type: 'ingredient' }, { fr, he, category_id: Number($('term-edit-category').value) || null });
+        $('term-icon-auto').disabled = !chosen;
+        document.querySelectorAll('#term-icon-grid button').forEach(b => b.setAttribute('aria-pressed', b.dataset.e === chosen));
+    }
+    ['term-edit-icon', 'term-edit-fr', 'term-edit-he', 'term-edit-category'].forEach(id => $(id).addEventListener('input', updateTermIcon));
 
     async function saveTerm() {
         const id = $('term-edit-id').value;
         const body = { fr: $('term-edit-fr').value, he: $('term-edit-he').value, category_id: $('term-edit-category').value || null };
+        const icon = $('term-edit-icon').value.trim();
+        if (/\p{L}/u.test(icon)) { showToast('Pour le dessin, choisis un emoji (pas de texte).'); return; }
+        // Envoyé pour un mot existant (y compris vide = automatique), ou si un dessin est choisi
+        if (iconsSupported() && (id || icon)) body.icon = icon;
         if (id) await api(`/api/terms/${id}`, 'PUT', body);
         else await api('/api/terms', 'POST', body);
         modal('termModal').hide();
