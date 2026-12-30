@@ -97,6 +97,11 @@
         .aisle-tag.none { background:#FFC933; }
         .aisle-tag.unknown { background:transparent; border:1px dashed #8B8F82; color:#5E6358; }
         .aisle-tag:hover { filter:brightness(.95); }
+        /* Bouton « remonter en haut » : visible seulement quand on est descendu dans la page */
+        .to-top { position:fixed; right:16px; bottom:calc(16px + env(safe-area-inset-bottom)); width:48px; height:48px; border:0; border-radius:50%; background:#1B2A22; color:#fff; display:flex; align-items:center; justify-content:center; box-shadow:0 4px 12px rgba(27,42,34,.35); z-index:1020; opacity:0; visibility:hidden; transition:opacity .2s, visibility .2s; }
+        .to-top.show { opacity:1; visibility:visible; }
+        .to-top:hover { background:#2D4237; }
+        .to-top svg { width:24px; height:24px; }
     </style>
 </head>
 <body>
@@ -262,6 +267,8 @@
         </div>
 
     </div>
+
+    <button type="button" id="to-top" class="to-top" onclick="scrollToTop()" aria-label="Remonter en haut de la page" title="Remonter en haut"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
 </div>
 
 <!-- Paramètres : volet qui glisse depuis la droite (roue crantée) -->
@@ -2041,6 +2048,15 @@
     $('global-search-input').addEventListener('focus', () => { if (norm($('global-search-input').value).length >= 2) runSearch(); });
     $('global-search-input').addEventListener('keydown', e => { if (e.key === 'Escape') closeSearch(); });
     document.addEventListener('click', e => { if (!$('global-search').contains(e.target)) closeSearch(); });
+
+    // ---------- REMONTER EN HAUT ----------
+    function scrollToTop() {
+        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
+    }
+    const updateToTop = () => $('to-top').classList.toggle('show', window.scrollY > 400);
+    window.addEventListener('scroll', updateToTop, { passive: true });
+    updateToTop();
 
     // ---------- VOLET PARAMÈTRES ----------
     let settingsOpener = null;
