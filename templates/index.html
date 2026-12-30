@@ -102,6 +102,12 @@
         .icon-grid button { height:44px; padding:0; border:2px solid transparent; border-radius:10px; background:none; font-size:26px; line-height:1; }
         .icon-grid button:hover { background:#FBEFC4; }
         .icon-grid button[aria-pressed="true"] { background:#FBEFC4; border-color:#1B2A22; }
+        /* Largeur de page : une seule largeur pour l'en-tête, la recherche et les étagères */
+        .container.page { max-width:800px; }
+        @media (min-width:992px) {
+            .container.page { max-width:min(1204px, 100vw - 48px); }
+            #courses, #budget { max-width:776px; margin-inline:auto; }
+        }
         /* Stock en étagères : un meuble par emplacement */
         .shelves { display:flex; flex-direction:column; gap:20px; }
         .shelf-col { display:contents; }
@@ -134,8 +140,9 @@
         @keyframes door-swing { from { transform:rotateY(0); opacity:1; } 75% { opacity:1; } to { transform:rotateY(-108deg); opacity:0; } }
         @keyframes tile-pop { 40% { transform:translateY(-14px) rotate(-6deg) scale(1.12); } }
         @media (min-width:992px) {
-            /* PC : deux colonnes de meubles, plus larges que le reste de la page */
-            .shelves { --w:min(1180px, 100vw - 64px); width:var(--w); margin-left:calc((100% - var(--w)) / 2); display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:24px; align-items:start; }
+            /* PC : deux colonnes de meubles, ou une seule sur toute la largeur s'il n'y a qu'un meuble */
+            .shelves { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:24px; align-items:start; }
+            .shelves.single { grid-template-columns:minmax(0,1fr); }
             .shelf-col { display:flex; flex-direction:column; gap:24px; }
             .shelves > .unit { grid-column:1 / -1; }
             .unit-grid { grid-template-columns:repeat(auto-fill,minmax(100px,1fr)); }
@@ -150,7 +157,7 @@
 </head>
 <body>
 
-<div class="container mt-4" style="max-width: 800px;">
+<div class="container page mt-4">
     <header class="app-title"><small>Famille</small><h1>Mon garde-manger</h1>
         <button type="button" class="gear-btn" onclick="openSettings()" aria-label="Ouvrir les paramètres" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" fill-rule="evenodd" d="M19.18 10.21 L22.47 10.34 L22.47 13.66 L19.18 13.79 L18.34 15.81 L20.58 18.23 L18.23 20.58 L15.81 18.34 L13.79 19.18 L13.66 22.47 L10.34 22.47 L10.21 19.18 L8.19 18.34 L5.77 20.58 L3.42 18.23 L5.66 15.81 L4.82 13.79 L1.53 13.66 L1.53 10.34 L4.82 10.21 L5.66 8.19 L3.42 5.77 L5.77 3.42 L8.19 5.66 L10.21 4.82 L10.34 1.53 L13.66 1.53 L13.79 4.82 L15.81 5.66 L18.23 3.42 L20.58 5.77 L18.34 8.19 Z M12 8.4 a3.6 3.6 0 1 0 0.001 0 Z"/></svg></button>
     </header>
@@ -1465,7 +1472,7 @@
         [3, 365, null, 'thon, maïs, pois chiche, sardine, טונה, תירס, סרדינים'],
         [60, 365, null, 'cornichon, olive, confiture, pesto, מלפפון חמוץ, מלפפונים חמוצים, זיתים, ריבה'],
         [3, 365, 90, 'pâte, spaghetti, macaroni, nouille, riz, couscous, boulgour, quinoa, semoule, lentille, haricot, haricot blanc, haricot rouge, pois cassé, פסטה, ספגטי, אטריות, אורז, קוסקוס, בורגול, קינואה, סולת, עדשים, שעועית, פתיתים'],
-        [7, null, 90, 'pâte feuilletée, pâte brisée, pâte à pizza, pâtes fraîches, בצק'],
+        [7, null, 90, 'pâte feuilletée, pâte brisée, pâte à pizza, pâtes fraîches, ravioli, tortellini, gnocchi, רביולי, טורטליני, ניוקי, בצק'],
         [180, 180, 240, 'farine, chapelure, levure, céréale, avoine, flocon, muesli, קמח, פירורי לחם, שמרים, דגני בוקר, קורנפלקס, שיבולת שועל'],
         [180, 120, 240, 'noix, amande, noisette, cacahuète, pistache, אגוז, אגוזים, שקדים, בוטנים, פיסטוק'],
         [365, 365, null, 'huile, vinaigre, tahina, beurre de cacahuète, שמן, חומץ, טחינה, חמאת בוטנים'],
@@ -1679,7 +1686,7 @@
         ['🫛', 'petit pois, haricot vert, אפונה, שעועית ירוקה'], ['🥔', 'pomme de terre, patate, purée, תפוח אדמה, תפוחי אדמה'], ['🍠', 'patate douce, betterave, radis, navet, בטטה, סלק, צנונית'], ['🧅', 'oignon, échalote, בצל'], ['🧄', 'ail, שום'], ['🫚', 'gingembre, גינגר'],
         ['🍞', 'pain, brioche, לחם, לחמניה, לחמניות'], ['🥖', 'baguette, בגט'], ['🫓', 'pita, פיתה, פיתות'], ['🥐', 'croissant, viennoiserie, קרואסון'], ['🍰', 'gâteau, עוגה'], ['🍕', 'pizza, פיצה'], ['🥧', 'quiche, tarte, פשטידה'], ['🍲', 'soupe, ragoût, מרק'],
         ['🍨', 'glace, sorbet, crème glacée, גלידה'], ['🧃', 'jus, sirop, מיץ, סירופ'], ['💧', 'eau, מים'], ['🥤', 'soda, coca, קולה, סודה'], ['🍷', 'vin, יין'], ['🍺', 'bière, בירה'],
-        ['🍝', 'pâte, spaghetti, macaroni, lasagne, פסטה, ספגטי, לזניה'], ['🍜', 'nouille, אטריות'], ['🍚', 'riz, couscous, boulgour, quinoa, semoule, אורז, קוסקוס, בורגול, קינואה, סולת, פתיתים'], ['🫘', 'lentille, haricot, pois chiche, pois cassé, עדשים, שעועית, חומוס'], ['🧆', 'falafel, houmous, hummus, פלאפל'],
+        ['🍝', 'pâte, spaghetti, macaroni, lasagne, ravioli, tortellini, gnocchi, רביולי, טורטליני, ניוקי, פסטה, ספגטי, לזניה'], ['🍜', 'nouille, אטריות'], ['🍚', 'riz, couscous, boulgour, quinoa, semoule, אורז, קוסקוס, בורגול, קינואה, סולת, פתיתים'], ['🫘', 'lentille, haricot, pois chiche, pois cassé, עדשים, שעועית, חומוס'], ['🧆', 'falafel, houmous, hummus, פלאפל'],
         ['🌾', 'farine, chapelure, levure, קמח, פירורי לחם, שמרים'], ['🧂', 'sel, épice, poivre, cumin, paprika, curcuma, מלח, תבלין, תבלינים, כמון, פפריקה, כורכום'], ['🍬', 'sucre, bonbon, סוכר, סוכריות'], ['🍯', 'miel, דבש'], ['🫙', 'confiture, pesto, tahina, ketchup, mayonnaise, moutarde, sauce, vinaigrette, ריבה, טחינה, קטשופ, מיונז, חרדל, רוטב'],
         ['🫒', 'olive, huile, vinaigre, זיתים, שמן, חומץ'], ['🥜', 'noix, amande, noisette, cacahuète, pistache, beurre de cacahuète, אגוז, אגוזים, שקדים, בוטנים, פיסטוק, חמאת בוטנים'], ['🍪', 'biscuit, cookie, gaufrette, cracker, עוגיות, ביסקוויט, קרקר'], ['🥨', 'chips, bissli, bamba, חטיף, חטיפים, במבה, ביסלי'],
         ['🍫', 'chocolat, cacao, שוקולד, קקאו'], ['☕', 'café, קפה'], ['🍵', 'thé, tisane, infusion, תה'], ['🥫', 'conserve, שימורים'], ['🧊', 'tofu, glaçon, טופו, קרח'],
@@ -1836,7 +1843,7 @@
             column.html += unitHTML(unit, i + 1);
             column.rows += Math.ceil(unit.items.length / 5) + .6;
         });
-        container.innerHTML = `<div class="shelves">${top}${columns.map(col => `<div class="shelf-col">${col.html}</div>`).join('')}</div>`;
+        container.innerHTML = `<div class="shelves ${units.length === 1 ? 'single' : ''}">${top}${columns.filter(col => col.html).map(col => `<div class="shelf-col">${col.html}</div>`).join('')}</div>`;
         shelfPop = null;
     }
 
