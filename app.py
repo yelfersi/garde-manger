@@ -302,6 +302,8 @@ def init_db():
     cursor.execute(
         'ALTER TABLE terms ADD COLUMN IF NOT EXISTS category_id BIGINT REFERENCES categories(id) ON DELETE SET NULL'
     )
+    # V9 : dessin choisi pour un mot du glossaire (vide = choix automatique)
+    cursor.execute('ALTER TABLE terms ADD COLUMN IF NOT EXISTS icon TEXT')
     # V2 : lien entre un article acheté et la ligne créée en stock
     cursor.execute(
         'ALTER TABLE shopping_list ADD COLUMN IF NOT EXISTS inventory_id BIGINT NULL'
@@ -868,6 +870,13 @@ def clean_term_payload(data):
   return fr, he
 
 
+def save_term_icon(cursor, term_id, data):
+  """Enregistre le dessin choisi, seulement s'il est envoyé (colonne créée par migration_v9.sql)."""
+  if 'icon' in data:
+    icon = (data.get('icon') or '').strip()[:16] or None
+    cursor.execute('UPDATE terms SET icon = %s WHERE id = %s', (icon, term_id))
+
+
 def find_term_conflict(cursor, fr, he, exclude_id=None):
   """Retourne le premier mot déjà utilisé par un autre terme, sinon None."""
   wanted = {norm_text(w): w for w in (fr, he) if w}
@@ -884,11 +893,11 @@ def find_term_conflict(cursor, fr, he, exclude_id=None):
 @app.route('/api/terms', methods=['GET'])
 def get_terms():
   with db() as cursor:
-    cursor.execute(
-        'SELECT id, fr, he, category_id FROM terms ORDER BY lower(coalesce(fr, he))'
-    )
+    # SELECT * : le glossaire reste lisible même si migration_v9.sql (colonne icon) n'est pas lancée
+    cursor.execute('SELECT * FROM terms ORDER BY lower(coalesce(fr, he))')
     rows = cursor.fetchall()
-  return jsonify([dict(row) for row in rows])
+  fields = ('id', 'fr', 'he', 'category_id', 'icon')
+  return jsonify([{key: row[key] for key in fields if key in row} for row in rows])
 
 
 @app.route('/api/terms', methods=['POST'])
@@ -906,6 +915,7 @@ def create_term():
         (fr, he, resolve_category_id(cursor, (request.json or {}).get('category_id'))),
     )
     term_id = cursor.fetchone()['id']
+    save_term_icon(cursor, term_id, request.json or {})
   return jsonify({'status': 'success', 'id': term_id})
 
 
@@ -924,6 +934,7 @@ def update_term(term_id):
           "UPDATE terms SET fr = %s, he = %s, category_id = %s, source = 'manual' WHERE id = %s",
           (fr, he, resolve_category_id(cursor, (request.json or {}).get('category_id')), term_id),
       )
+      save_term_icon(cursor, term_id, request.json or {})
     else:
       # Les articles gardent leur nom ; ils perdent simplement leur traduction
       cursor.execute('DELETE FROM terms WHERE id = %s', (term_id,))
