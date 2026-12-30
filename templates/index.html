@@ -222,7 +222,7 @@
                         <select id="inv-loc" class="form-select"></select>
                     </div>
                     <div class="col-6 col-md-2">
-                        <input type="date" id="inv-date" class="form-control" title="Date de péremption">
+                        <input type="date" id="inv-date" class="form-control" title="Date de péremption (facultatif : estimée si vide)">
                     </div>
                     <div class="col-12 col-md-12" id="inv-recipe-container" style="display:none;">
                         <label class="form-label text-muted small mb-1" for="inv-recipe">Recette associée (pour racheter les ingrédients à la fin du plat)</label>
@@ -421,6 +421,11 @@
                 <div class="mb-3" id="field-date-container" style="display:none;">
                     <label class="form-label text-muted small" id="label-date">Date</label>
                     <input type="date" id="modal-edit-date" class="form-control">
+                    <div class="small text-muted mt-1" id="modal-estimate"></div>
+                </div>
+                <div class="mb-3" id="field-added-container" style="display:none;">
+                    <label class="form-label text-muted small" for="modal-edit-added">Date d'entrée en stock</label>
+                    <input type="date" id="modal-edit-added" class="form-control">
                 </div>
                 <div class="mb-3" id="field-loc-container" style="display:none;">
                     <label class="form-label text-muted small">Emplacement</label>
@@ -458,7 +463,7 @@
                     <select id="buy-loc" class="form-select"></select>
                 </div>
                 <div class="mb-2">
-                    <label class="form-label text-muted small">Date de péremption (facultatif)</label>
+                    <label class="form-label text-muted small">Date de péremption (facultatif : estimée si vide)</label>
                     <input type="date" id="buy-date" class="form-control">
                 </div>
             </div>
@@ -875,6 +880,9 @@
         show('field-loc-container', kind === 'inventory');
         show('field-type-container', kind !== 'expense');
         show('field-recipe-container', false);
+        // Absente si la colonne n'existe pas encore (migration_v8.sql) ou si l'on crée l'article
+        show('field-added-container', kind === 'inventory' && 'added_on' in item);
+        $('modal-edit-added').value = item.added_on || '';
 
         if (kind === 'shopping') {
             $('label-extra').innerText = 'Prix estimé (₪)';
@@ -882,7 +890,7 @@
             $('modal-edit-extra').value = item.estimated_price || 0;
             fillTypeSelect($('modal-edit-item-type'), ['ingredient', 'household'], item.item_type);
         } else if (kind === 'inventory') {
-            $('label-date').innerText = 'Date de péremption';
+            $('label-date').innerText = 'Date de péremption (facultatif)';
             $('modal-edit-qty').value = item.quantity || '';
             setSelectValue($('modal-edit-loc'), item.location);
             $('modal-edit-date').value = item.expiry_date || '';
@@ -895,8 +903,27 @@
             $('modal-edit-extra').value = item.amount;
             $('modal-edit-date').value = item.date;
         }
+        updateEstimateHint();
         modal('editModal').show();
     }
+
+    // Sous la date de péremption : l'estimation utilisée quand le champ est vide
+    function updateEstimateHint() {
+        const hint = $('modal-estimate');
+        hint.innerText = '';
+        if ($('modal-edit-type').value !== 'inventory' || $('modal-edit-date').value) return;
+        const editingExisting = $('field-added-container').style.display !== 'none';
+        if ($('modal-edit-id').value && !editingExisting) return;
+        const itemType = $('modal-edit-item-type').value;
+        if (itemType === 'household') return;
+        const addedOn = editingExisting ? $('modal-edit-added').value : localDateISO(new Date());
+        const days = guessShelfDays({ name: $('modal-edit-name').value, location: $('modal-edit-loc').value, item_type: itemType });
+        hint.innerText = days === null ? 'Pas d\'estimation connue pour cet article à cet emplacement.'
+            : !addedOn ? 'Indique la date d\'entrée en stock pour obtenir une estimation.'
+            : `Estimation : vers le ${expiryInfo(addDaysISO(addedOn, days)).text} (environ ${days} j après l'entrée en stock).`;
+    }
+    ['modal-edit-name', 'modal-edit-date', 'modal-edit-added', 'modal-edit-loc', 'modal-edit-item-type']
+        .forEach(id => $(id).addEventListener('input', updateEstimateHint));
 
     $('modal-edit-item-type').addEventListener('change', () => {
         const isInventory = $('modal-edit-type').value === 'inventory';
@@ -934,6 +961,7 @@
                 item_type: itemType,
                 recipe_id: itemType === 'recipe' ? ($('modal-edit-recipe').value || null) : null
             };
+            if (id && $('field-added-container').style.display !== 'none') bodyData.added_on = $('modal-edit-added').value || null;
         } else if (kind === 'expense') {
             url = `/api/expenses/${id}`;
             bodyData = {
@@ -1336,8 +1364,131 @@
         return groups.filter(g => g.items.length);
     }
 
+    // ---------- ESTIMATION DE LA PÉREMPTION ----------
+    // Durées indicatives en jours : [réfrigérateur, placard, congélateur, mots]. null = pas d'estimation.
+    // Volontairement prudentes ; viandes, poissons, œufs, plats cuisinés : bas des fourchettes de foodsafety.gov.
+    // Au congélateur, la durée concerne la qualité. Pour ajuster une durée, change simplement le nombre.
+    const SHELF_LIFE = [
+        [1, null, 90, 'viande hachée, boeuf haché, steak haché, poulet haché, dinde hachée, בשר טחון, עוף טחון, הודו טחון'],
+        [1, null, 270, 'poulet, dinde, volaille, canard, עוף, פרגית, פרגיות, הודו, חזה עוף, כרעיים, שניצל'],
+        [3, null, 120, 'viande, boeuf, veau, agneau, steak, entrecôte, rôti, בשר, בקר, עגל, כבש, טלה, סטייק, אנטריקוט'],
+        [1, null, 60, 'poisson, saumon, cabillaud, dorade, truite, daurade, thon frais, דג, דגים, סלמון, דניס, אמנון'],
+        [3, null, 180, 'crevette, שרימפס'],
+        [1, null, 30, 'saucisse, merguez, chipolata, נקניקיה, נקניקיות, מרגז'],
+        [3, null, 30, 'jambon, charcuterie, pastrami, salami, saucisson, terrine, viandes froides, נקניק, פסטרמה'],
+        [3, null, 60, 'saumon fumé, סלמון מעושן'],
+        [21, 10, null, 'oeuf, ביצה, ביצים'],
+        [5, 90, 30, 'lait, חלב'],
+        [5, 180, null, "lait de soja, lait d'amande, lait d'avoine, lait de coco, boisson végétale, חלב סויה, חלב שקדים, חלב שיבולת שועל, חלב קוקוס, קרם קוקוס"],
+        [7, null, 30, 'yaourt, yogourt, laitage, produit laitier, dessert lacté, יוגורט, מעדן, לבן, מוצרי חלב'],
+        [5, null, null, 'fromage blanc, fromage frais, cottage, ricotta, mozzarella, גבינה לבנה, קוטג, ריקוטה, מוצרלה'],
+        [21, null, 180, 'fromage, emmental, gouda, cheddar, comté, parmesan, גבינה, גבינה צהובה, גאודה, פרמזן'],
+        [10, null, 90, 'feta, bulgarit, labneh, chèvre, camembert, brie, פטה, בולגרית, לאבנה'],
+        [30, null, 180, 'beurre, margarine, חמאה, מרגרינה'],
+        [7, 90, 60, 'crème, crème fraîche, שמנת'],
+        [5, null, 60, 'houmous, hummus, tahina préparée, salade composée, חומוס'],
+        [4, null, 60, 'tofu, טופו'],
+        [2, 2, 180, 'fraise, framboise, cerise, mûre, fruits rouges, תות, תותים, תות שדה, פטל, דובדבן, דובדבנים'],
+        [5, 2, 180, 'myrtille, אוכמניות'],
+        [5, 3, 180, 'pêche, abricot, nectarine, prune, poire, melon, pastèque, mangue, kiwi, אפרסק, משמש, נקטרינה, שזיף, אגס, מלון, אבטיח, מנגו, קיווי'],
+        [7, 3, 180, 'raisin, figue, grenade, ananas, ענבים, תאנה, תאנים, רימון, אננס'],
+        [5, 4, 120, 'banane, avocat, בננה, בננות, אבוקדו'],
+        [28, 14, 240, 'pomme, תפוח, תפוחי עץ'],
+        [14, 7, 120, 'orange, citron, clémentine, mandarine, pamplemousse, citron vert, תפוז, תפוזים, לימון, לימונים, קלמנטינה, אשכולית'],
+        [5, 2, 240, 'fruit, légume, פרי, פירות, ירק, ירקות'],
+        [5, 4, 60, 'tomate, tomate cerise, עגבנייה, עגבניות, עגבניות שרי, שרי'],
+        [5, 2, 240, 'concombre, courgette, aubergine, poivron, brocoli, chou-fleur, haricot vert, petit pois, champignon, poireau, fenouil, artichaut, asperge, מלפפון, קישוא, חציל, פלפל, ברוקולי, כרובית, שעועית ירוקה, אפונה, פטריות, כרישה, שומר, ארטישוק'],
+        [4, 1, 180, 'salade, laitue, roquette, épinard, herbe, persil, coriandre, menthe, aneth, basilic, חסה, רוקט, תרד, פטרוזיליה, כוסברה, נענע, שמיר, בזיליקום'],
+        [14, 4, 240, 'carotte, chou, céleri, betterave, radis, navet, potiron, courge, גזר, כרוב, סלרי, סלק, צנונית, דלעת, דלורית'],
+        [21, 14, 240, 'pomme de terre, patate, patate douce, oignon, échalote, ail, gingembre, תפוח אדמה, תפוחי אדמה, בטטה, בצל, שום, גינגר'],
+        [5, 3, 90, 'pain, baguette, pita, brioche, hallah, boulangerie, לחם, לחמניה, לחמניות, פיתה, פיתות, חלה, חלות, בגט, מאפים'],
+        [4, 2, 60, 'gâteau, viennoiserie, croissant, עוגה, קרואסון'],
+        [3, null, 60, 'quiche, soupe, ragoût, gratin, lasagne, reste, plat cuisiné, פשטידה, מרק, לזניה, שאריות'],
+        [3, null, 30, 'pizza, פיצה'],
+        [null, null, 60, 'glace, sorbet, crème glacée, גלידה'],
+        [7, 180, null, 'jus, sirop, מיץ, סירופ'],
+        [5, 365, 90, 'sauce tomate, concentré de tomate, coulis, passata, רוטב עגבניות, רסק עגבניות, רסק'],
+        [60, 180, null, 'sauce, ketchup, mayonnaise, moutarde, vinaigrette, רוטב, קטשופ, מיונז, חרדל'],
+        [3, 365, null, 'thon, maïs, pois chiche, sardine, טונה, תירס, סרדינים'],
+        [60, 365, null, 'cornichon, olive, confiture, pesto, מלפפון חמוץ, מלפפונים חמוצים, זיתים, ריבה'],
+        [3, 365, 90, 'pâte, spaghetti, macaroni, nouille, riz, couscous, boulgour, quinoa, semoule, lentille, haricot, haricot blanc, haricot rouge, pois cassé, פסטה, ספגטי, אטריות, אורז, קוסקוס, בורגול, קינואה, סולת, עדשים, שעועית, פתיתים'],
+        [7, null, 90, 'pâte feuilletée, pâte brisée, pâte à pizza, pâtes fraîches, בצק'],
+        [180, 180, 240, 'farine, chapelure, levure, céréale, avoine, flocon, muesli, קמח, פירורי לחם, שמרים, דגני בוקר, קורנפלקס, שיבולת שועל'],
+        [180, 120, 240, 'noix, amande, noisette, cacahuète, pistache, אגוז, אגוזים, שקדים, בוטנים, פיסטוק'],
+        [365, 365, null, 'huile, vinaigre, tahina, beurre de cacahuète, שמן, חומץ, טחינה, חמאת בוטנים'],
+        [60, 90, null, 'biscuit, cookie, gaufrette, cracker, chips, bissli, bamba, עוגיות, ביסקוויט, קרקר, חטיף, חטיפים, במבה, ביסלי'],
+        [180, 240, null, 'chocolat, bonbon, café, cacao, thé, tisane, infusion, שוקולד, סוכריות, קפה, קקאו, תה'],
+    ];
+    // Reconnus où qu'ils soient dans le nom : « thon en conserve », « abricots secs »
+    const SHELF_QUALIFIERS = [
+        [3, 365, null, 'en boîte, conserve, en conserve, שימורים, שימורי'],
+        [180, 180, 240, 'sec, sèche, séché, séchée, en poudre, יבש, יבשה, יבשים, אבקת, אבקה'],
+    ];
+    const FREEZER_DEFAULT_DAYS = 180;
+    const compileShelf = rows => rows.flatMap(([fridge, pantry, freezer, words]) =>
+        words.split(',').map(w => ({ words: stem(w).split(' '), fridge, pantry, freezer })));
+    const shelfRules = compileShelf(SHELF_LIFE);
+    const shelfQualifiers = compileShelf(SHELF_QUALIFIERS);
+
+    // Le mot placé le plus tôt l'emporte (« jus de tomate » est un jus), puis l'expression la plus longue
+    function matchShelfRule(name, rules) {
+        const words = stem(name).split(' ');
+        let best = null;
+        rules.forEach(rule => {
+            for (let i = 0; i + rule.words.length <= words.length; i++) {
+                if (!rule.words.every((w, k) => words[i + k] === w)) continue;
+                if (!best || i < best.at || (i === best.at && rule.words.length > best.rule.words.length)) best = { at: i, rule };
+                break;
+            }
+        });
+        return best && best.rule;
+    }
+
+    // Type de froid d'après le nom de l'emplacement (tout le reste compte comme un placard)
+    function storageKind(location) {
+        const loc = locationsCache.find(l => locationKey(l) === location);
+        const text = norm(loc ? [loc.name_fr, loc.name_he].filter(Boolean).join(' ') : location);
+        if (/congel|freez|מקפיא/.test(text)) return 'freezer';
+        if (/frigo|refrig|מקרר/.test(text)) return 'fridge';
+        return 'pantry';
+    }
+
+    function guessShelfDays(item) {
+        const kind = storageKind(item.location);
+        if (item.item_type === 'recipe') return { fridge: 3, pantry: null, freezer: 60 }[kind];
+        const term = findTerm(item.name);
+        const names = [item.name, term && term.fr, term && term.he].filter(Boolean);
+        // À défaut du nom de l'article, celui de son rayon (« Fruits et légumes »)
+        const cat = term && categoriesCache.find(c => c.id === term.category_id);
+        const fallbacks = cat ? [cat.name_fr, cat.name_he].filter(Boolean) : [];
+        const first = (list, rules) => { for (const n of list) { const rule = matchShelfRule(n, rules); if (rule) return rule; } return null; };
+        const rule = first(names, shelfQualifiers) || first(names, shelfRules) || first(fallbacks, shelfRules);
+        if (rule && rule[kind] !== null) return rule[kind];
+        return kind === 'freezer' ? FREEZER_DEFAULT_DAYS : null;
+    }
+
+    const localDateISO = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    function addDaysISO(dateStr, days) {
+        const d = new Date(dateStr + 'T00:00:00');
+        d.setDate(d.getDate() + days);
+        return localDateISO(d);
+    }
+
+    // Date saisie si elle existe, sinon date estimée (jamais pour les produits du quotidien)
+    function effectiveExpiry(item) {
+        if (item.expiry_date) return { date: item.expiry_date, estimated: false };
+        if (!item.added_on || item.item_type === 'household') return null;
+        const days = guessShelfDays(item);
+        return days === null ? null : { date: addDaysISO(item.added_on, days), estimated: true };
+    }
+
+    function itemExpiryInfo(item) {
+        const e = effectiveExpiry(item);
+        return e ? { ...expiryInfo(e.date, e.estimated), estimated: e.estimated } : null;
+    }
+
     // Péremption : date lisible + alerte si périmé ou dans 3 jours
-    function expiryInfo(dateStr) {
+    function expiryInfo(dateStr, estimated = false) {
         if (!dateStr) return null;
         const d = new Date(dateStr + 'T00:00:00');
         if (isNaN(d)) return { text: dateStr, badge: '' };
@@ -1345,13 +1496,14 @@
         today.setHours(0, 0, 0, 0);
         const days = Math.round((d - today) / 86400000);
         const text = d.toLocaleDateString('fr-FR');
+        if (days < 0 && estimated) return { text, badge: '<span class="badge text-bg-warning ms-1">À vérifier</span>' };
         if (days < 0) return { text, badge: '<span class="badge text-bg-danger ms-1">Périmé</span>' };
         if (days <= 3) return { text, badge: '<span class="badge text-bg-warning ms-1">Bientôt</span>' };
         return { text, badge: '' };
     }
 
     function stockRowHTML(item) {
-        const expiry = expiryInfo(item.expiry_date);
+        const expiry = itemExpiryInfo(item);
         const isDish = item.item_type === 'recipe';
         const recipeInfo = !isDish ? '' : (item.recipe_name
             ? `<small class="text-success d-block">📖 Recette : <bdi>${esc(item.recipe_name)}</bdi></small>`
@@ -1361,7 +1513,7 @@
                 <div>
                     <strong>${displayName(item.name)}</strong>
                     ${item.quantity ? `<span class="badge bg-light text-dark fw-normal ms-1"><bdi>${esc(item.quantity)}</bdi></span>` : ''}
-                    ${expiry ? `<small class="text-muted d-block">Péremption : ${esc(expiry.text)}${expiry.badge}</small>` : ''}
+                    ${expiry ? `<small class="text-muted d-block">${expiry.estimated ? 'Estimation : vers le' : 'Péremption :'} ${esc(expiry.text)}${expiry.badge}</small>` : ''}
                     ${recipeInfo}
                     ${!isDish ? `<span class="d-block mt-1">${aisleTag('inventory', item.id, item.name)}${duplicateBadge('inventory', item)}</span>` : ''}
                 </div>
@@ -1424,10 +1576,11 @@
         }
 
         // Filtres, puis tri : péremption la plus proche d'abord
+        const sortDate = new Map(all.map(i => [i.id, (effectiveExpiry(i) || { date: '9999' }).date]));
         const filtered = all
             .filter(i => (stockView.loc === 'all' || i.location === stockView.loc) &&
                          (stockView.aisle === 'all' || stockAisleOf(i) === stockView.aisle))
-            .sort((a, b) => (a.expiry_date || '9999').localeCompare(b.expiry_date || '9999') || b.id - a.id);
+            .sort((a, b) => sortDate.get(a.id).localeCompare(sortDate.get(b.id)) || b.id - a.id);
         if (filtered.length === 0) {
             container.innerHTML = '<div class="text-center text-muted py-3">Aucun article pour ce filtre.</div>';
             return;
@@ -1940,9 +2093,9 @@
 
         const rows = [];
         product.stock.slice(0, MAX).forEach(i => {
-            const expiry = expiryInfo(i.expiry_date);
+            const expiry = itemExpiryInfo(i);
             rows.push(record('inventory', 'stock',
-                `En stock · ${esc(locationShortLabel(i.location))}${i.quantity ? ' · ' + esc(i.quantity) : ''}${expiry ? ' · péremption ' + esc(expiry.text) : ''}`, i.id));
+                `En stock · ${esc(locationShortLabel(i.location))}${i.quantity ? ' · ' + esc(i.quantity) : ''}${expiry ? (expiry.estimated ? ' · vers le ' : ' · péremption ') + esc(expiry.text) : ''}`, i.id));
         });
         product.shopping.slice(0, MAX).forEach(i => {
             rows.push(i.bought
