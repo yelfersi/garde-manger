@@ -306,6 +306,12 @@ def init_db():
     cursor.execute(
         'ALTER TABLE shopping_list ADD COLUMN IF NOT EXISTS inventory_id BIGINT NULL'
     )
+    # V8 : date d'entrée en stock (sert à estimer la péremption). En deux temps, pour que
+    # les articles déjà en stock restent sans date au lieu de prendre celle du jour.
+    cursor.execute('ALTER TABLE inventory ADD COLUMN IF NOT EXISTS added_on TEXT')
+    cursor.execute(
+        "ALTER TABLE inventory ALTER COLUMN added_on SET DEFAULT to_char(CURRENT_DATE, 'YYYY-MM-DD')"
+    )
 
 
 # --- GESTION DE LA SÉCURITÉ ---
@@ -753,6 +759,12 @@ def update_inventory(item_id):
               item_id,
           ),
       )
+      # Envoyée seulement par la fiche de modification (et si la colonne existe : migration_v8.sql)
+      if 'added_on' in data:
+        cursor.execute(
+            'UPDATE inventory SET added_on = %s WHERE id = %s',
+            (data.get('added_on') or None, item_id),
+        )
     else:
       cursor.execute('DELETE FROM inventory WHERE id = %s', (item_id,))
   return jsonify({'status': 'success'})
