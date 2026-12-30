@@ -392,7 +392,7 @@
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content border-0 shadow">
             <div class="modal-header bg-success text-white">
-                <h5 class="modal-title">Modifier l'élément</h5>
+                <h5 class="modal-title" id="edit-modal-title">Modifier l'élément</h5>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Fermer"></button>
             </div>
             <div class="modal-body">
@@ -430,7 +430,7 @@
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-light" data-bs-dismiss="modal">Annuler</button>
-                <button type="button" class="btn btn-success" onclick="saveModalChanges()">Enregistrer</button>
+                <button type="button" class="btn btn-success" id="edit-modal-save" onclick="saveModalChanges()">Enregistrer</button>
             </div>
         </div>
     </div>
@@ -849,9 +849,14 @@
     }
 
     // ---------- MODAL D'ÉDITION (courses / stock / dépenses) ----------
+    // Sans item.id, la fenêtre sert à créer l'article (boutons « Acheter » / « Ajouter au stock » de la recherche)
     function openEditModal(kind, item) {
+        const creating = !item.id;
+        const createTitle = kind === 'shopping' ? 'Ajouter aux courses' : 'Ajouter au stock';
+        $('edit-modal-title').innerText = creating ? createTitle : "Modifier l'élément";
+        $('edit-modal-save').innerText = creating ? 'Ajouter' : 'Enregistrer';
         $('modal-edit-type').value = kind;
-        $('modal-edit-id').value = item.id;
+        $('modal-edit-id').value = item.id || '';
         $('modal-edit-name').value = kind === 'expense' ? item.description : item.name;
         if (kind === 'expense') $('modal-edit-name').removeAttribute('list');
         else $('modal-edit-name').setAttribute('list', 'terms-list');
@@ -892,10 +897,14 @@
             (isInventory && $('modal-edit-item-type').value === 'recipe') ? 'block' : 'none';
     });
 
+    let savingModal = false;   // évite un double ajout en cas de double clic
+
     async function saveModalChanges() {
+        if (savingModal) return;
         const kind = $('modal-edit-type').value;
         const id = $('modal-edit-id').value;
         const name = $('modal-edit-name').value;
+        if (!id && !name.trim()) { showToast('Donne un nom à l\'article.'); return; }
         let url = '';
         let bodyData = {};
 
@@ -927,8 +936,18 @@
             };
         }
 
-        await api(url, 'PUT', bodyData);
+        savingModal = true;
+        try {
+            if (id) await api(url, 'PUT', bodyData);
+            else await api(`/api/${kind}`, 'POST', bodyData);   // création : shopping ou inventory
+        } finally {
+            savingModal = false;
+        }
         modal('editModal').hide();
+        if (!id) {
+            $('global-search-input').value = '';
+            showToast(kind === 'shopping' ? 'Ajouté aux courses ✔' : 'Ajouté au stock ✔');
+        }
         if (kind === 'shopping') loadShopping();
         if (kind === 'inventory') loadInventory();
         if (kind === 'expense') loadExpenses();
@@ -1883,6 +1902,26 @@
         return loc ? (loc.icon ? loc.icon + ' ' : '') + locationParts(loc)[0] : key;
     }
 
+    // Boutons d'ajout d'un article absent du stock et des courses (index -1 : le texte recherché lui-même)
+    function searchAddButtons(index) {
+        return `<button type="button" class="btn btn-sm btn-success" onclick="addFromSearch('shopping', ${index})">Acheter</button>
+            <button type="button" class="btn btn-sm btn-outline-success" onclick="addFromSearch('inventory', ${index})">Ajouter au stock</button>`;
+    }
+
+    // Ouvre la fenêtre d'ajout pré-remplie avec l'article trouvé (ou le texte recherché)
+    function addFromSearch(kind, index) {
+        const query = $('global-search-input').value.trim();
+        const product = index >= 0 ? searchResults[index] : null;
+        let name = product ? product.name : query;
+        // Mot du glossaire : on garde la langue dans laquelle la recherche a été tapée
+        if (product && product.term && HEBREW_RE.test(query)) name = product.term.he || name;
+        if (!name) return;
+        closeSearch();
+        const locations = locationsCache.map(locationKey);
+        const location = locations.includes(lastBuyLocation.ingredient) ? lastBuyLocation.ingredient : locations[0];
+        openEditModal(kind, { name, item_type: 'ingredient', location });
+    }
+
     function searchResultHTML(product, index) {
         const pending = product.shopping.filter(i => !i.bought);
         const MAX = 5;   // enregistrements affichés par produit
@@ -1905,7 +1944,7 @@
         });
         const hidden = Math.max(0, product.stock.length - MAX) + Math.max(0, product.shopping.length - MAX);
         if (hidden) rows.push(`<div class="small text-muted">+ ${hidden} autre(s) enregistrement(s)</div>`);
-        if (!rows.length) rows.push('<span class="small text-muted">Ni en stock ni dans les courses</span>');
+        if (!rows.length) rows.push(`<div class="small text-muted mb-2">Ni en stock ni dans les courses</div><div class="d-flex flex-wrap gap-2">${searchAddButtons(index)}</div>`);
 
         const duplicate = product.stock.length && pending.length
             ? '<div class="mt-1"><span class="badge text-bg-warning">Doublon : en stock et dans les courses</span></div>' : '';
@@ -1923,11 +1962,15 @@
         const found = findProducts(query);
         if (found === null) { closeSearch(); return; }
         searchResults = found.slice(0, 15);
+        // Des résultats proches existent, mais pas l'article exact : on propose aussi d'ajouter le texte recherché
+        const exactFound = found.some(p => p.key === itemKey(query));
         box.innerHTML = found.length === 0
             ? `<div class="search-result text-center"><div class="text-muted small mb-2">Rien ne correspond à « ${esc(query.trim())} » (ni en stock, ni dans les courses, ni dans le glossaire).</div>
-               <button type="button" class="btn btn-sm btn-outline-secondary" onclick="addSearchToGlossary()">Ajouter au glossaire</button></div>`
+               <div class="d-flex flex-wrap justify-content-center gap-2">${searchAddButtons(-1)}
+               <button type="button" class="btn btn-sm btn-outline-secondary" onclick="addSearchToGlossary()">Ajouter au glossaire</button></div></div>`
             : searchResults.map(searchResultHTML).join('') +
-              (found.length > 15 ? `<div class="search-result small text-muted text-center">${found.length - 15} autre(s) résultat(s) : précise ta recherche.</div>` : '');
+              (found.length > 15 ? `<div class="search-result small text-muted text-center">${found.length - 15} autre(s) résultat(s) : précise ta recherche.</div>` : '') +
+              (exactFound ? '' : `<div class="search-result"><div class="small text-muted mb-2">Ajouter « <bdi>${esc(query.trim())}</bdi> » :</div><div class="d-flex flex-wrap gap-2">${searchAddButtons(-1)}</div></div>`);
         box.hidden = false;
     }
 
