@@ -112,6 +112,13 @@
             .container.page { max-width:min(1204px, 100vw - 48px); }
             #courses, #budget { max-width:776px; margin-inline:auto; }
         }
+        /* Budget : flèches de mois et total par magasin */
+        .month-btn { width:44px; height:44px; flex-shrink:0; border:0; border-radius:50%; background:rgba(27,42,34,.12); color:#1B2A22; font-size:1rem; line-height:1; }
+        .month-btn:hover:not(:disabled) { background:rgba(27,42,34,.22); }
+        .month-btn:disabled { opacity:.3; }
+        .store-row { padding:6px 0; }
+        .store-bar { height:8px; margin-top:4px; border-radius:4px; background:#EFEAD8; overflow:hidden; }
+        .store-bar > div { height:100%; border-radius:4px; background:#FFC933; }
         /* Stock en étagères : un meuble par emplacement */
         .shelves { display:flex; flex-direction:column; gap:20px; }
         .shelf-col { display:contents; }
@@ -297,8 +304,16 @@
         <!-- ONGLET 3 : BUDGET -->
         <div class="tab-pane fade" id="budget">
             <div class="card p-3 text-center bg-success text-white">
-                <h6 class="text-uppercase mb-1">Dépenses du mois en cours</h6>
-                <h2 class="fw-bold mb-0" id="monthly-total">0.00 ₪</h2>
+                <div class="d-flex justify-content-between align-items-center gap-2">
+                    <button type="button" class="month-btn" id="month-prev" onclick="moveBudgetMonth(-1)" aria-label="Mois précédent">◀</button>
+                    <div aria-live="polite">
+                        <h6 class="mb-1" id="month-label"></h6>
+                        <h2 class="fw-bold mb-0" id="monthly-total">0.00 ₪</h2>
+                        <div class="small" id="month-count"></div>
+                    </div>
+                    <button type="button" class="month-btn" id="month-next" onclick="moveBudgetMonth(1)" aria-label="Mois suivant">▶</button>
+                </div>
+                <div id="month-today" style="display:none;"><button type="button" class="btn btn-sm btn-dark mt-2" onclick="showBudgetMonth(null)">Revenir au mois en cours</button></div>
             </div>
 
             <div class="card p-3">
@@ -316,6 +331,11 @@
                         <button type="submit" class="btn btn-dark w-100">Ajouter</button>
                     </div>
                 </form>
+            </div>
+
+            <div class="card p-3" id="store-card" style="display:none;">
+                <h6 class="fw-bold mb-2">Par magasin</h6>
+                <div id="store-list"></div>
             </div>
 
             <ul class="list-group shadow-sm" id="expense-list"></ul>
@@ -1039,7 +1059,8 @@
             bodyData = {
                 description: name,
                 amount: $('modal-edit-extra').value,
-                date: $('modal-edit-date').value
+                // Date effacée : on garde l'ancienne, sinon la dépense sortirait de tous les mois
+                date: $('modal-edit-date').value || (expenseCache.find(i => String(i.id) === id) || {}).date || localDateISO(new Date())
             };
         }
 
@@ -2738,46 +2759,113 @@
     $('subtab-users').addEventListener('shown.bs.tab', loadUsers);
 
     // ---------- BUDGET ----------
+    let budgetMonth = null;         // « 2026-12 » ; null = mois en cours
+    let allStoresShown = false;
+    const STORES_SHOWN = 5;
+
+    const currentMonthKey = () => localDateISO(new Date()).slice(0, 7);   // heure locale, pas UTC
+    const expenseMonth = item => /^\d{4}-\d{2}/.test(item.date || '') ? item.date.slice(0, 7) : null;
+    const sumAmounts = items => items.reduce((sum, i) => sum + Math.round(Number(i.amount || 0) * 100), 0) / 100;   // en centimes
+    function shiftMonth(key, delta) {
+        const [year, month] = key.split('-').map(Number);
+        return localDateISO(new Date(year, month - 1 + delta, 1)).slice(0, 7);
+    }
+
     async function loadExpenses() {
         const items = await fetchJson('/api/expenses', null);
         if (items === null) return;
         expenseCache = items;
-        const list = $('expense-list');
-        list.innerHTML = '';
+        renderExpenses();
+    }
 
-        const currentMonth = new Date().toISOString().slice(0, 7);
-        let monthlyTotal = 0;
+    function showBudgetMonth(key) {
+        budgetMonth = key === currentMonthKey() ? null : key;
+        allStoresShown = false;
+        renderExpenses();
+    }
 
+    function moveBudgetMonth(delta) { showBudgetMonth(shiftMonth(budgetMonth || currentMonthKey(), delta)); }
+
+    // « Rami Levy », « Rami levi » et « rami-lévi » sont le même magasin
+    const storeKey = name => norm(name).replace(/y/g, 'i').replace(/[\s\-'".]+/g, '') || norm(name);
+
+    function groupByStore(items) {
+        const stores = new Map();
         items.forEach(item => {
-            if (item.date.startsWith(currentMonth)) {
-                monthlyTotal += item.amount;
-            }
-            const li = document.createElement('li');
-            li.className = 'list-group-item d-flex justify-content-between align-items-center';
-            li.innerHTML = `
+            const key = storeKey(item.description);
+            if (!stores.has(key)) stores.set(key, { items: [], names: new Map() });
+            const store = stores.get(key);
+            const name = String(item.description || '').trim();
+            store.items.push(item);
+            store.names.set(name, (store.names.get(name) || 0) + 1);
+        });
+        // Nom affiché : l'écriture la plus fréquente
+        return [...stores.values()].map(store => ({
+            name: [...store.names].sort((a, b) => b[1] - a[1])[0][0], count: store.items.length, total: sumAmounts(store.items)
+        })).sort((a, b) => b.total - a.total);
+    }
+
+    function renderStores(items, total) {
+        const stores = groupByStore(items);
+        $('store-card').style.display = stores.length ? '' : 'none';
+        const shown = allStoresShown ? stores : stores.slice(0, STORES_SHOWN);
+        $('store-list').innerHTML = shown.map(store => {
+            const percent = total > 0 ? Math.max(0, Math.min(100, store.total / total * 100)) : 0;
+            return `<div class="store-row">
+                <div class="d-flex justify-content-between gap-2">
+                    <span><strong><bdi>${esc(store.name)}</bdi></strong>${store.count > 1 ? ` <span class="small text-muted">${store.count} achats</span>` : ''}</span>
+                    <span class="text-nowrap"><strong>${store.total.toFixed(2)} ₪</strong> <span class="small text-muted">${percent > 0 && percent < 1 ? '&lt; 1' : Math.round(percent)} %</span></span>
+                </div>
+                <div class="store-bar"><div style="width:${percent}%"></div></div>
+            </div>`;
+        }).join('') + (stores.length > STORES_SHOWN
+            ? `<button type="button" class="btn btn-sm btn-outline-secondary mt-2" onclick="allStoresShown = !allStoresShown; renderExpenses()">${allStoresShown ? 'Réduire' : `Voir les ${stores.length} magasins`}</button>` : '');
+    }
+
+    function expenseRowHTML(item) {
+        return `<li class="list-group-item d-flex justify-content-between align-items-center">
                 <div>
                     <strong><bdi>${esc(item.description)}</bdi></strong>
-                    <small class="text-muted d-block">${esc(item.date)}</small>
+                    <small class="text-muted d-block">${item.date ? esc(item.date) : '<span class="badge text-bg-warning">Sans date : non comptée</span>'}</small>
                 </div>
                 <div class="d-flex align-items-center gap-2">
-                    <span class="fw-bold">${item.amount.toFixed(2)} ₪</span>
+                    <span class="fw-bold">${Number(item.amount || 0).toFixed(2)} ₪</span>
                     <button class="btn btn-sm btn-outline-primary" onclick="editExpense(${item.id})">Modifier</button>
                     <button class="btn btn-sm btn-outline-danger" onclick="deleteExpense(${item.id})" aria-label="Supprimer">✕</button>
                 </div>
-            `;
-            list.appendChild(li);
-        });
-        $('monthly-total').innerText = monthlyTotal.toFixed(2) + ' ₪';
+            </li>`;
+    }
+
+    function renderExpenses() {
+        const current = currentMonthKey();
+        const month = budgetMonth || current;
+        const [year, monthNumber] = month.split('-').map(Number);
+        const monthName = new Date(year, monthNumber - 1, 1).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+        const items = expenseCache.filter(i => expenseMonth(i) === month);
+        const undated = expenseCache.filter(i => !expenseMonth(i));   // visibles dans tous les mois, pour pouvoir les corriger
+        const total = sumAmounts(items);
+
+        $('month-label').innerText = monthName.charAt(0).toUpperCase() + monthName.slice(1) + (month === current ? ' (mois en cours)' : '');
+        $('monthly-total').innerText = total.toFixed(2) + ' ₪';
+        $('month-count').innerText = `${items.length} dépense${items.length > 1 ? 's' : ''}`;
+        $('month-today').style.display = month === current ? 'none' : '';
+
+        // Les flèches s'arrêtent au premier et au dernier mois utiles
+        const months = expenseCache.map(expenseMonth).filter(Boolean).concat(current).sort();
+        $('month-prev').disabled = month <= months[0];
+        $('month-next').disabled = month >= months[months.length - 1];
+
+        renderStores(items, total);
+        $('expense-list').innerHTML = undated.concat(items).map(expenseRowHTML).join('') +
+            (items.length ? '' : `<li class="list-group-item text-center text-muted py-3">Aucune dépense en ${esc(monthName)}.</li>`);
     }
 
     $('form-expense').addEventListener('submit', async (e) => {
         e.preventDefault();
-        await api('/api/expenses', 'POST', {
-            description: $('exp-desc').value,
-            amount: $('exp-amount').value,
-            date: $('exp-date').value
-        });
+        const date = $('exp-date').value || localDateISO(new Date());   // sans date : aujourd'hui, à l'heure locale
+        await api('/api/expenses', 'POST', { description: $('exp-desc').value, amount: $('exp-amount').value, date });
         e.target.reset();
+        budgetMonth = date.slice(0, 7) === currentMonthKey() ? null : date.slice(0, 7);   // on affiche le mois de la dépense ajoutée
         loadExpenses();
     });
 
