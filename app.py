@@ -1,3 +1,5 @@
+import base64
+import binascii
 from contextlib import contextmanager
 from datetime import datetime
 import os
@@ -7,7 +9,7 @@ import time
 import unicodedata
 
 from authlib.integrations.flask_client import OAuth
-from flask import Flask, jsonify, redirect, render_template, request, session, url_for
+from flask import Flask, Response, jsonify, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash
 import psycopg2
 import psycopg2.extras
@@ -304,6 +306,17 @@ def init_db():
     )
     # V9 : dessin choisi pour un mot du glossaire (vide = choix automatique)
     cursor.execute('ALTER TABLE terms ADD COLUMN IF NOT EXISTS icon TEXT')
+    # V10 : photo d'un mot du glossaire. Rangée à part pour que le glossaire reste léger à charger ;
+    # image_v change à chaque nouvelle photo (vide = pas de photo).
+    cursor.execute('ALTER TABLE terms ADD COLUMN IF NOT EXISTS image_v BIGINT')
+    cursor.execute("""
+      CREATE TABLE IF NOT EXISTS term_images (
+          term_id BIGINT PRIMARY KEY REFERENCES terms(id) ON DELETE CASCADE,
+          mime TEXT NOT NULL,
+          data BYTEA NOT NULL
+      )
+    """)
+    cursor.execute('ALTER TABLE term_images ENABLE ROW LEVEL SECURITY')
     # V2 : lien entre un article acheté et la ligne créée en stock
     cursor.execute(
         'ALTER TABLE shopping_list ADD COLUMN IF NOT EXISTS inventory_id BIGINT NULL'
@@ -896,7 +909,7 @@ def get_terms():
     # SELECT * : le glossaire reste lisible même si migration_v9.sql (colonne icon) n'est pas lancée
     cursor.execute('SELECT * FROM terms ORDER BY lower(coalesce(fr, he))')
     rows = cursor.fetchall()
-  fields = ('id', 'fr', 'he', 'category_id', 'icon')
+  fields = ('id', 'fr', 'he', 'category_id', 'icon', 'image_v')
   return jsonify([{key: row[key] for key in fields if key in row} for row in rows])
 
 
@@ -938,6 +951,69 @@ def update_term(term_id):
     else:
       # Les articles gardent leur nom ; ils perdent simplement leur traduction
       cursor.execute('DELETE FROM terms WHERE id = %s', (term_id,))
+  return jsonify({'status': 'success'})
+
+
+# --- API : PHOTOS DU GLOSSAIRE ---
+TERM_IMAGE_MAX_BYTES = 300 * 1024   # la page envoie des photos déjà réduites (environ 20 Ko)
+
+
+def decode_term_image(data_url):
+  """(type, octets) d'une photo reçue en data URL, ou None si ce n'est pas un JPEG ou un PNG."""
+  match = re.fullmatch(r'data:image/(?:jpeg|png);base64,([A-Za-z0-9+/=]+)', str(data_url or ''))
+  if not match:
+    return None
+  try:
+    raw = base64.b64decode(match.group(1), validate=True)
+  except (binascii.Error, ValueError):
+    return None
+  # Le type est déduit du contenu, pas de ce qui est annoncé
+  if raw.startswith(b'\xff\xd8\xff'):
+    return 'image/jpeg', raw
+  if raw.startswith(b'\x89PNG\r\n\x1a\n'):
+    return 'image/png', raw
+  return None
+
+
+@app.route('/api/terms/<int:term_id>/image', methods=['GET'])
+def get_term_image(term_id):
+  with db() as cursor:
+    cursor.execute('SELECT mime, data FROM term_images WHERE term_id = %s', (term_id,))
+    row = cursor.fetchone()
+  if not row:
+    return jsonify({'status': 'error', 'message': 'Pas de photo.'}), 404
+  response = Response(bytes(row['data']), mimetype=row['mime'])
+  # L'adresse contient ?v=image_v : le navigateur peut garder la photo sans risque
+  response.headers['Cache-Control'] = 'private, max-age=31536000, immutable'
+  response.headers['X-Content-Type-Options'] = 'nosniff'
+  return response
+
+
+@app.route('/api/terms/<int:term_id>/image', methods=['PUT', 'DELETE'])
+def update_term_image(term_id):
+  image = None
+  if request.method == 'PUT':
+    image = decode_term_image((request.json or {}).get('image'))
+    if not image:
+      return jsonify({'status': 'error', 'message': 'Photo illisible.'}), 400
+    if len(image[1]) > TERM_IMAGE_MAX_BYTES:
+      return jsonify({'status': 'error', 'message': 'Photo trop lourde.'}), 413
+  with db() as cursor:
+    cursor.execute('SELECT 1 FROM terms WHERE id = %s', (term_id,))
+    if not cursor.fetchone():
+      return jsonify({'status': 'error', 'message': 'Mot introuvable.'}), 404
+    if image:
+      cursor.execute(
+          """
+          INSERT INTO term_images (term_id, mime, data) VALUES (%s, %s, %s)
+          ON CONFLICT (term_id) DO UPDATE SET mime = EXCLUDED.mime, data = EXCLUDED.data
+          """,
+          (term_id, image[0], psycopg2.Binary(image[1])),
+      )
+      cursor.execute('UPDATE terms SET image_v = %s WHERE id = %s', (int(time.time() * 1000), term_id))
+    else:
+      cursor.execute('DELETE FROM term_images WHERE term_id = %s', (term_id,))
+      cursor.execute('UPDATE terms SET image_v = NULL WHERE id = %s', (term_id,))
   return jsonify({'status': 'success'})
 
 
