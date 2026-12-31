@@ -132,6 +132,11 @@
         .unit-closed::after, .unit-door::after { content:''; position:absolute; right:18px; top:50%; height:44px; margin-top:-22px; width:8px; border-radius:4px; background:var(--handle); }
         .unit-frost { position:absolute; left:0; top:0; width:100%; height:22px; border-radius:12px 12px 0 0; }
         .unit-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(80px,1fr)); grid-auto-flow:dense; align-items:start; row-gap:14px; padding:16px 4px 12px; overflow:hidden; border-radius:12px; }
+        .aisle-sign { position:relative; z-index:1; display:inline-block; max-width:calc(100% - 20px); margin:12px 10px 0; padding:3px 12px; border-radius:999px; background:#fff; color:#1B2A22; font-size:.82rem; font-weight:500; box-shadow:0 1px 3px rgba(27,42,34,.25); }
+        .aisle-sign .n { color:#5E6358; font-weight:400; margin-left:.3rem; }
+        .unit-frost ~ .aisle-shelf:first-of-type .aisle-sign { margin-top:28px; }
+        .aisle-shelf .unit-grid { padding:10px 4px 6px; }
+        .aisle-shelf:last-of-type .unit-grid { padding-bottom:12px; }
         .tile { position:relative; border:0; background:none; padding:0 2px; display:flex; flex-direction:column; align-items:center; gap:6px; color:#1B2A22; border-radius:12px; }
         .tile::before { content:''; position:absolute; left:-2000px; right:-2000px; top:74px; height:16px; background:linear-gradient(var(--plank) 0 11px, var(--edge) 11px); }
         .tile > * { position:relative; z-index:1; }
@@ -1419,7 +1424,7 @@
 
     // Présentation du stock : emplacement puis rayon, ou rayon puis emplacement
     const stockLocations = () => locationsCache.map(l => ({ key: locationKey(l), label: locationLabel(l) }));
-    let stockView = { layout: 'shelves', groupBy: 'location', loc: 'all', aisle: 'all' };
+    let stockView = { layout: 'shelves', shelfSort: 'aisle', groupBy: 'location', loc: 'all', aisle: 'all' };
     try { Object.assign(stockView, JSON.parse(localStorage.getItem('stockView') || '{}')); } catch (e) {}
     if (stockView.groupBy !== 'aisle') stockView.groupBy = 'location';   // anciennes valeurs (« type »)
     const collapsedStock = new Set();
@@ -1647,10 +1652,12 @@
         const asShelves = stockView.layout !== 'list';
         const layoutChip = (value, label) =>
             `<button type="button" class="stock-chip ${stockView.layout === value ? 'active' : ''}" aria-pressed="${stockView.layout === value}" onclick="setStockView({layout: '${value}'})">${label}</button>`;
+        const sortChip = (value, label) =>
+            `<button type="button" class="stock-chip ${stockView.shelfSort === value ? 'active' : ''}" aria-pressed="${stockView.shelfSort === value}" onclick="setStockView({shelfSort: '${value}'})">${label}</button>`;
         $('stock-controls').innerHTML = `
             <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
                 ${layoutChip('shelves', 'Étagères')}${layoutChip('list', 'Liste')}
-                ${asShelves ? '' : `<span class="small text-muted ms-2">Regrouper par</span>${groupChip('location', 'Emplacement')}${groupChip('aisle', 'Rayon')}`}
+                ${asShelves ? `<span class="small text-muted ms-2">Ranger par</span>${sortChip('aisle', 'Rayon')}${sortChip('expiry', 'Péremption')}` : `<span class="small text-muted ms-2">Regrouper par</span>${groupChip('location', 'Emplacement')}${groupChip('aisle', 'Rayon')}`}
             </div>
             <div class="${asShelves ? 'd-none' : 'd-none d-md-block'}">
                 <div class="d-flex flex-wrap gap-2 mb-2">
@@ -1851,6 +1858,15 @@
         </div>`;
     }
 
+    // Contenu d'un meuble : une étagère par rayon, ou tout à la suite par date de péremption
+    const shelfGroups = items => stockView.shelfSort === 'expiry' ? null : groupStock(items, stockAisleDefs(), stockAisleOf);
+    function shelvesIn(unit) {
+        const grid = items => `<div class="unit-grid">${items.map(i => tileHTML(i, unit.key, unit.look !== 'soon')).join('')}</div>`;
+        const groups = unit.look === 'soon' ? null : shelfGroups(unit.items);
+        if (!groups) return grid(unit.items);
+        return groups.map(g => `<div class="aisle-shelf"><div class="aisle-sign"><bdi>${esc(g.label)}</bdi><span class="n">${g.items.length}</span></div>${grid(g.items)}</div>`).join('');
+    }
+
     function unitHTML(unit, order) {
         const [frame, ink, inside, plank, edge, door, handle] = UNIT_LOOKS[unit.look];
         const closed = collapsedStock.has('shelf:' + unit.key);
@@ -1860,19 +1876,17 @@
         return `<section class="unit" style="order:${order}; --frame:${frame}; --ink:${ink}; --inside:${inside}; --plank:${plank}; --edge:${edge}; --door:${door || inside}; --handle:${handle || 'transparent'}">
             <button type="button" class="unit-head" data-k="${esc(unit.key)}" aria-expanded="${!closed}" onclick="toggleUnit(this.dataset.k)"><span>${unit.label}</span><small>${closed ? `Ouvrir (${n})` : n + (n > 1 ? ' articles' : ' article')}</small></button>
             ${closed ? `<button type="button" class="unit-closed" tabindex="-1" aria-hidden="true" data-k="${esc(unit.key)}" onclick="toggleUnit(this.dataset.k)"></button>`
-                     : `<div class="unit-in">${frost}<div class="unit-grid">${unit.items.map(i => tileHTML(i, unit.key, unit.look !== 'soon')).join('')}</div>${swinging ? '<div class="unit-door" aria-hidden="true"></div>' : ''}</div>`}
+                     : `<div class="unit-in">${frost}${shelvesIn(unit)}${swinging ? '<div class="unit-door" aria-hidden="true"></div>' : ''}</div>`}
         </section>`;
     }
 
     function renderShelves(container, items) {
-        // Dans un meuble : par rayon, puis péremption la plus proche (ordre déjà reçu)
-        const aisleOrder = new Map(stockAisleDefs().map((d, i) => [d.key, i]));
-        const byAisle = [...items].sort((a, b) => aisleOrder.get(stockAisleOf(a)) - aisleOrder.get(stockAisleOf(b)));
+        // Les articles arrivent déjà triés par péremption ; le rangement par rayon se fait dans shelvesIn()
         const keys = [...new Set([...locationsCache.map(locationKey), ...items.map(i => i.location)])];
         const units = keys.map(key => {
             const loc = locationsCache.find(l => locationKey(l) === key);
             return {
-                key, look: unitLook(key), items: byAisle.filter(i => i.location === key),
+                key, look: unitLook(key), items: items.filter(i => i.location === key),
                 label: loc ? esc(loc.icon ? loc.icon + ' ' : '') + locationParts(loc).map(p => `<bdi>${esc(p)}</bdi>`).join(' · ') : `<bdi>${esc(key || 'Autres')}</bdi>`
             };
         }).filter(u => u.items.length);
@@ -1885,7 +1899,8 @@
         units.forEach((unit, i) => {
             const column = columns[0].rows <= columns[1].rows ? columns[0] : columns[1];
             column.html += unitHTML(unit, i + 1);
-            column.rows += Math.ceil(unit.items.length / 5) + .6;
+            const groups = shelfGroups(unit.items);
+            column.rows += .6 + (groups ? groups.reduce((n, g) => n + Math.ceil(g.items.length / 5) + .3, 0) : Math.ceil(unit.items.length / 5));
         });
         container.innerHTML = `<div class="shelves ${units.length === 1 ? 'single' : ''}">${top}${columns.filter(col => col.html).map(col => `<div class="shelf-col">${col.html}</div>`).join('')}</div>`;
         shelfPop = null;
